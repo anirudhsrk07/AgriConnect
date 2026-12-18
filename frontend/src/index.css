@@ -1,0 +1,136 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --color-forest: #1B4332;
+    --color-forest-dark: #143326;
+    --color-fresh: #2D6A4F;
+    --color-leaf: #40916C;
+    --color-sprout: #52B788;
+    --color-mint: #D8F3DC;
+    --color-cream: #FAF8F3;
+    --color-cream-dark: #F2ECE0;
+    --color-border: #E2DACB;
+    --color-ink: #1E2923;
+    --color-muted: #526258;
+  }
+
+  html {
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    color: var(--color-ink);
+    background-color: var(--color-cream);
+    scroll-behavior: smooth;
+  }
+
+  h1, h2, .font-display {
+    font-family: 'Fraunces', Georgia, Cambria, serif;
+    letter-spacing: -0.015em;
+  }
+
+  /* Accessible keyboard focus indicator across all controls */
+  :where(a:any-link, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2.5px solid #2D6A4F;
+    outline-offset: 2px;
+  }
+
+  /* Form controls baseline sizing to prevent iOS zoom and improve tap targets */
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  select,
+  textarea {
+    font: inherit;
+    font-size: max(1rem, 1em);
+  }
+}
+
+/* Native <dialog> top-layer scroll containment (Modern Web Guidance) */
+dialog:modal {
+  overscroll-behavior: contain;
+  margin: auto;
+  max-width: calc(100vw - 2rem);
+  max-height: calc(100dvh - 2rem);
+  border: 0;
+  padding: 0;
+  background: transparent;
+}
+
+dialog::backdrop {
+  background: rgba(20, 51, 38, 0.48);
+  backdrop-filter: blur(2px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+/* Defer validation error border styling until after user interaction */
+:is(:user-invalid, .user-invalid-fallback) {
+  border-color: #C93B32 !important;
+  background-color: #FEF7F6;
+}
+
+/* Visually hidden utility keeping elements in the accessibility tree */
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
+/* Skip link reveal on keyboard focus */
+.skip-link {
+  position: fixed;
+  top: 0.75rem;
+  left: 0.75rem;
+  z-index: 100;
+  padding: 0.625rem 1rem;
+  border-radius: 0.5rem;
+  background: #1B4332;
+  color: #FFFFFF;
+  font-weight: 600;
+  text-decoration: none;
+  box-shadow: 0 10px 25px rgba(27, 67, 50, 0.25);
+}
+
+/* Tabular numbers for prices, quantities, and APMC rates */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Accessible shimmer skeleton animation respecting reduced motion */
+@keyframes agriShimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.agri-skeleton-pulse {
+  background-color: #E7E0D3;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .agri-skeleton-pulse {
+    background-image: linear-gradient(
+      110deg,
+      #E7E0D3 25%,
+      #F4F0E6 38%,
+      #E7E0D3 55%
+    );
+    background-size: 200% 100%;
+    animation: agriShimmer 1.7s linear infinite;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
