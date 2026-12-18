@@ -14,7 +14,7 @@ import {
 import { useApp } from '../../context/useApp';
 
 export default function Navbar() {
-  const { user, isAuthenticated, logout, resetAllDemoData } = useApp();
+  const { user, isAuthenticated, isLiveMode, logout, resetAllDemoData } = useApp();
   const [mobileOpen, setMobileOpen] = useState(false);
   const navigate = useNavigate();
 
@@ -85,15 +85,17 @@ export default function Navbar() {
 
         {/* Auth & Dashboard Controls */}
         <div className="hidden lg:flex items-center gap-2.5">
-          <button
-            type="button"
-            onClick={resetAllDemoData}
-            title="Reset local demonstration data"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-[#DFD6C5] bg-white px-3 py-2 text-xs font-semibold text-[#526258] hover:border-[#2D6A4F] hover:text-[#1B4332] transition-colors"
-          >
-            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-            Reset Demo
-          </button>
+          {!isLiveMode && (
+            <button
+              type="button"
+              onClick={resetAllDemoData}
+              title="Reset local demonstration data"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#DFD6C5] bg-white px-3 py-2 text-xs font-semibold text-[#526258] hover:border-[#2D6A4F] hover:text-[#1B4332] transition-colors"
+            >
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+              Reset Demo
+            </button>
+          )}
 
           {isAuthenticated ? (
             <>
@@ -218,17 +220,19 @@ export default function Navbar() {
                 </Link>
               </div>
             )}
-            <button
-              type="button"
-              onClick={() => {
-                resetAllDemoData();
-                setMobileOpen(false);
-              }}
-              className="flex items-center justify-center gap-1.5 rounded-xl bg-[#FAF8F3] px-3 py-2 text-xs font-semibold text-[#526258]"
-            >
-              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-              Reset Demonstration Dataset
-            </button>
+            {!isLiveMode && (
+              <button
+                type="button"
+                onClick={() => {
+                  resetAllDemoData();
+                  setMobileOpen(false);
+                }}
+                className="flex items-center justify-center gap-1.5 rounded-xl bg-[#FAF8F3] px-3 py-2 text-xs font-semibold text-[#526258]"
+              >
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                Reset Demonstration Dataset
+              </button>
+            )}
           </div>
         </div>
       )}

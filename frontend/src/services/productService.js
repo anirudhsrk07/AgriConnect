@@ -1,12 +1,28 @@
-import { env } from '../config/env';
+import { isLiveMode } from '../config/env';
 import { apiClient } from './apiClient';
 import { readDemoDb, writeDemoDb } from './store';
 
 export const productService = {
   async getProducts(filters = {}) {
-    if (!env.useMockData) {
-      const res = await apiClient.get('/products', { params: filters });
-      return res.data;
+    if (isLiveMode) {
+      const params = {};
+      if (filters.includeUnapproved) params.includeUnapproved = true;
+      if (filters.farmerId) params.farmerId = filters.farmerId;
+      if (filters.category && filters.category !== 'All') params.category = filters.category;
+      if (filters.district && filters.district !== 'All') params.district = filters.district;
+      if (filters.availability && filters.availability !== 'All') params.availability = filters.availability;
+      if (filters.organicOnly) params.organicOnly = true;
+      if (typeof filters.minPrice === 'number' && !Number.isNaN(filters.minPrice)) {
+        params.minPrice = filters.minPrice;
+      }
+      if (typeof filters.maxPrice === 'number' && !Number.isNaN(filters.maxPrice)) {
+        params.maxPrice = filters.maxPrice;
+      }
+      if (filters.query && filters.query.trim()) params.query = filters.query.trim();
+      if (filters.sortBy) params.sortBy = filters.sortBy;
+
+      const { data } = await apiClient.get('/products', { params });
+      return data;
     }
 
     const db = readDemoDb();
@@ -15,35 +31,27 @@ export const productService = {
     if (!filters.includeUnapproved) {
       list = list.filter((p) => p.moderationStatus === 'approved');
     }
-
     if (filters.farmerId) {
       list = list.filter((p) => p.farmerId === filters.farmerId);
     }
-
     if (filters.category && filters.category !== 'All') {
       list = list.filter((p) => p.category === filters.category);
     }
-
     if (filters.district && filters.district !== 'All') {
       list = list.filter((p) => p.district === filters.district);
     }
-
     if (filters.availability && filters.availability !== 'All') {
       list = list.filter((p) => p.availability === filters.availability);
     }
-
     if (filters.organicOnly) {
       list = list.filter((p) => p.isOrganic);
     }
-
     if (typeof filters.minPrice === 'number' && !Number.isNaN(filters.minPrice)) {
       list = list.filter((p) => p.price >= filters.minPrice);
     }
-
     if (typeof filters.maxPrice === 'number' && !Number.isNaN(filters.maxPrice)) {
       list = list.filter((p) => p.price <= filters.maxPrice);
     }
-
     if (filters.query && filters.query.trim()) {
       const q = filters.query.trim().toLowerCase();
       list = list.filter(
@@ -80,9 +88,14 @@ export const productService = {
   },
 
   async getProductById(id) {
-    if (!env.useMockData) {
-      const res = await apiClient.get(`/products/${id}`);
-      return res.data;
+    if (isLiveMode) {
+      try {
+        const { data } = await apiClient.get(`/products/${id}`);
+        return data;
+      } catch (err) {
+        if (err?.status === 404) return null;
+        throw err;
+      }
     }
     const db = readDemoDb();
     const product = db.products.find((p) => p.id === id);
@@ -92,10 +105,11 @@ export const productService = {
   },
 
   async createProduct(payload) {
-    if (!env.useMockData) {
-      const res = await apiClient.post('/products', payload);
-      return res.data;
+    if (isLiveMode) {
+      const { data } = await apiClient.post('/products', payload);
+      return data;
     }
+
     const db = readDemoDb();
     const farmer = db.farmers.find((f) => f.id === payload.farmerId) || db.farmers[0];
     const qty = Number(payload.availableQty) || 0;
@@ -134,10 +148,11 @@ export const productService = {
   },
 
   async updateProduct(id, updates) {
-    if (!env.useMockData) {
-      const res = await apiClient.patch(`/products/${id}`, updates);
-      return res.data;
+    if (isLiveMode) {
+      const { data } = await apiClient.patch(`/products/${id}`, updates);
+      return data;
     }
+
     const db = readDemoDb();
     const idx = db.products.findIndex((p) => p.id === id);
     if (idx === -1) throw new Error('Product listing not found.');
@@ -155,7 +170,7 @@ export const productService = {
   },
 
   async deleteProduct(id) {
-    if (!env.useMockData) {
+    if (isLiveMode) {
       await apiClient.delete(`/products/${id}`);
       return true;
     }
@@ -166,12 +181,41 @@ export const productService = {
   },
 
   async moderateProduct(id, moderationStatus) {
+    if (isLiveMode) {
+      const { data } = await apiClient.patch(`/admin/products/${id}/moderate`, {
+        moderationStatus,
+      });
+      return data;
+    }
     return this.updateProduct(id, { moderationStatus });
   },
 
   getSavedIds(userId) {
+    if (isLiveMode) return [];
     const db = readDemoDb();
     return db.savedProductIds?.[userId] || [];
+  },
+
+  async fetchSavedIds(userId) {
+    if (!isLiveMode) {
+      return this.getSavedIds(userId);
+    }
+    if (!userId) return [];
+    const { data } = await apiClient.get('/saved-products');
+    return data || [];
+  },
+
+  async toggleSavedProductAsync(userId, productId, currentlySaved) {
+    if (!isLiveMode) {
+      return this.toggleSavedProduct(userId, productId);
+    }
+    if (currentlySaved) {
+      await apiClient.delete(`/saved-products/${productId}`);
+    } else {
+      await apiClient.post('/saved-products', { productId });
+    }
+    const ids = await this.fetchSavedIds(userId);
+    return { saved: !currentlySaved, ids };
   },
 
   toggleSavedProduct(userId, productId) {

@@ -1,4 +1,4 @@
-import { isSupabaseConfigured } from '../config/env';
+import { isLiveMode, isSupabaseConfigured } from '../config/env';
 import { readDemoDb, writeDemoDb } from './store';
 import { supabaseAuthAdapter } from './supabaseClient';
 
@@ -6,7 +6,7 @@ const SESSION_KEY = 'agriconnect_demo_session_v1';
 
 /**
  * Preview role accounts for one-click academic demonstration.
- * NOTE: These are explicitly flagged as demo preview sessions — NOT production authentication.
+ * NOTE: Active ONLY when VITE_USE_MOCK_DATA=true. Never used in live mode.
  */
 export const DEMO_PREVIEW_ACCOUNTS = [
   {
@@ -37,6 +37,7 @@ export const DEMO_PREVIEW_ACCOUNTS = [
 ];
 
 export function getStoredSession() {
+  if (isLiveMode) return null;
   try {
     const raw = localStorage.getItem(SESSION_KEY);
     return raw ? JSON.parse(raw) : null;
@@ -46,6 +47,7 @@ export function getStoredSession() {
 }
 
 function saveSession(session) {
+  if (isLiveMode) return session;
   try {
     if (session) {
       localStorage.setItem(SESSION_KEY, JSON.stringify(session));
@@ -60,10 +62,22 @@ function saveSession(session) {
 
 export const authService = {
   getAuthMode() {
-    return isSupabaseConfigured ? 'supabase' : 'demo-preview';
+    if (isLiveMode) {
+      return isSupabaseConfigured ? 'supabase' : 'misconfigured-live';
+    }
+    return 'demo-preview';
   },
 
   getCurrentSession() {
+    if (isLiveMode) return null;
+    return getStoredSession();
+  },
+
+  async restoreSession() {
+    if (isLiveMode) {
+      // Live mode: exclusively restore from Supabase Auth; never fall back to mock
+      return supabaseAuthAdapter.restoreSession();
+    }
     return getStoredSession();
   },
 
@@ -72,7 +86,7 @@ export const authService = {
       throw new Error('Please enter both email address and password.');
     }
 
-    if (isSupabaseConfigured) {
+    if (isLiveMode) {
       return supabaseAuthAdapter.signInWithPassword({ email, password });
     }
 
@@ -82,7 +96,6 @@ export const authService = {
     let user = db.users.find((u) => u.email.toLowerCase() === normalizedEmail);
 
     if (!user) {
-      // Allow any validated demo login for presentation flexibility
       const selectedRole = role || 'customer';
       user = {
         id: `demo-${selectedRole}-${Date.now()}`,
@@ -114,6 +127,9 @@ export const authService = {
   },
 
   async loginWithDemoAccount(accountId) {
+    if (isLiveMode) {
+      throw new Error('Demonstration role accounts are disabled in live mode.');
+    }
     const db = readDemoDb();
     const user = db.users.find((u) => u.id === accountId);
     if (!user) {
@@ -142,11 +158,21 @@ export const authService = {
       address,
     } = formData;
 
-    if (isSupabaseConfigured) {
+    if (isLiveMode) {
       return supabaseAuthAdapter.signUp({
         email,
         password,
-        metadata: { name, role, district, pinCode },
+        metadata: {
+          name,
+          phone,
+          role: role === 'farmer' ? 'farmer' : 'customer',
+          buyerSegment,
+          farmName,
+          district,
+          taluk,
+          pinCode,
+          address,
+        },
       });
     }
 
@@ -156,10 +182,11 @@ export const authService = {
       throw new Error('An account with this email already exists in the demonstration store.');
     }
 
-    const userId = `user-${role}-${Date.now()}`;
+    const safeRole = role === 'farmer' ? 'farmer' : 'customer';
+    const userId = `user-${safeRole}-${Date.now()}`;
     let farmerId;
 
-    if (role === 'farmer') {
+    if (safeRole === 'farmer') {
       farmerId = `farmer-${Date.now()}`;
       const newFarmer = {
         id: farmerId,
@@ -191,10 +218,10 @@ export const authService = {
       name: name.trim(),
       email: normalizedEmail,
       phone: phone?.trim() || '+91 98450 12345',
-      role,
+      role: safeRole,
       farmerId,
-      buyerSegment: role === 'farmer' ? 'Producer' : buyerSegment || 'Consumer',
-      organization: role === 'farmer' ? farmName?.trim() || `${name.trim()} Farm` : 'Direct Buyer',
+      buyerSegment: safeRole === 'farmer' ? 'Producer' : buyerSegment || 'Consumer',
+      organization: safeRole === 'farmer' ? farmName?.trim() || `${name.trim()} Farm` : 'Direct Buyer',
       district: district || 'Bengaluru Urban',
       pinCode: pinCode?.trim() || '560001',
       address: address?.trim() || `${taluk ? `${taluk}, ` : ''}${district || 'Karnataka'}`,
@@ -214,6 +241,10 @@ export const authService = {
   },
 
   async updateProfile(userId, updates) {
+    if (isLiveMode) {
+      return supabaseAuthAdapter.updateProfile(userId, updates);
+    }
+
     const db = readDemoDb();
     const idx = db.users.findIndex((u) => u.id === userId);
     let updatedUser = null;
@@ -253,7 +284,10 @@ export const authService = {
   },
 
   async logout() {
-    await supabaseAuthAdapter.signOut();
+    if (isLiveMode) {
+      await supabaseAuthAdapter.signOut();
+      return;
+    }
     saveSession(null);
   },
 };

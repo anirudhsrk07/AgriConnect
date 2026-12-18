@@ -1,7 +1,90 @@
+import { isLiveMode } from '../config/env';
 import { ADMIN_PLATFORM_ANALYTICS } from '../data/karnatakaMockData';
+import { apiClient } from './apiClient';
+import { orderService } from './orderService';
+import { productService } from './productService';
 import { readDemoDb, writeDemoDb } from './store';
 
 export const adminService = {
+  async fetchPlatformAnalytics() {
+    if (!isLiveMode) return this.getPlatformAnalytics();
+    const { data } = await apiClient.get('/admin/analytics');
+    return data;
+  },
+
+  async fetchUsers() {
+    if (!isLiveMode) return this.getUsers();
+    const { data } = await apiClient.get('/admin/users');
+    return data;
+  },
+
+  async updateUserStatus(userId, nextStatus) {
+    if (!isLiveMode) return this.toggleUserStatus(userId);
+    const { data } = await apiClient.patch(`/admin/users/${userId}/status`, {
+      status: nextStatus,
+    });
+    return data;
+  },
+
+  async fetchFarmers() {
+    if (!isLiveMode) return this.getFarmers();
+    const { data } = await apiClient.get('/admin/farmers');
+    return data;
+  },
+
+  async fetchMyFarmerProfile(farmerId) {
+    if (!isLiveMode) {
+      return this.getFarmers().find((item) => item.id === farmerId) || null;
+    }
+    const { data } = await apiClient.get('/farmers/me');
+    return data;
+  },
+
+  async updateMyFarmerProfile(payload) {
+    if (!isLiveMode) return null;
+    const { data } = await apiClient.patch('/farmers/me', payload);
+    return data;
+  },
+
+  async verifyFarmer(farmerId, verificationStatus) {
+    if (!isLiveMode) return this.updateFarmerVerification(farmerId, verificationStatus);
+    const { data } = await apiClient.patch(`/admin/farmers/${farmerId}/verify`, {
+      verificationStatus,
+    });
+    return data;
+  },
+
+  async moderateProduct(productId, moderationStatus) {
+    if (!isLiveMode) return productService.moderateProduct(productId, moderationStatus);
+    const { data } = await apiClient.patch(`/admin/products/${productId}/moderate`, {
+      moderationStatus,
+    });
+    return data;
+  },
+
+  async fetchOrders(filters = {}) {
+    if (!isLiveMode) return orderService.getPurchaseRequests(filters);
+    const params = {};
+    if (filters.status && filters.status !== 'All') params.status = filters.status;
+    const { data } = await apiClient.get('/admin/orders', { params });
+    return data;
+  },
+
+  async fetchReports() {
+    if (!isLiveMode) return this.getReports();
+    const { data } = await apiClient.get('/admin/reports');
+    return data;
+  },
+
+  async updateReportStatusAsync(reportId, status, resolutionNotes) {
+    if (!isLiveMode) return this.updateReportStatus(reportId, status);
+    const { data } = await apiClient.patch(`/admin/reports/${reportId}`, {
+      status,
+      ...(resolutionNotes !== undefined ? { resolutionNotes } : {}),
+    });
+    return data;
+  },
+
   getUsers() {
     return readDemoDb().users;
   },

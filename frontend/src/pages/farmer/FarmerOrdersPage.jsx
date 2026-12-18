@@ -1,27 +1,62 @@
 import { useEffect, useState } from 'react';
 import { Check, ClipboardList, Truck, X } from 'lucide-react';
+import { isLiveMode } from '../../config/env';
 import { useApp } from '../../context/useApp';
 import { orderService } from '../../services/orderService';
 import { formatDateTimeShort, formatINR } from '../../utils/formatters';
-import { EmptyState, StatusBadge } from '../../components/common/StatePrimitives';
+import { EmptyState, ErrorState, StatusBadge } from '../../components/common/StatePrimitives';
 
 const STATUS_TABS = ['All', 'Pending', 'Accepted', 'Dispatched', 'Completed', 'Rejected'];
 
 export default function FarmerOrdersPage() {
   const { user, dataVersion, refreshData, notify } = useApp();
-  const farmerId = user?.farmerId || 'farmer-1';
+  const farmerId = isLiveMode ? user?.farmerId : user?.farmerId || 'farmer-1';
 
   const [statusFilter, setStatusFilter] = useState('All');
-  const [orders, setOrders] = useState([]);
+  const loadKey = `${farmerId || 'none'}:${statusFilter}:${dataVersion}`;
+  const [loadState, setLoadState] = useState({ key: null, orders: [], error: '' });
 
   useEffect(() => {
-    orderService.getPurchaseRequests({ farmerId, status: statusFilter }).then(setOrders);
-  }, [farmerId, statusFilter, dataVersion]);
+    let active = true;
+    if (isLiveMode && !farmerId) {
+      Promise.resolve().then(() => {
+        if (active) setLoadState({ key: loadKey, orders: [], error: '' });
+      });
+      return () => {
+        active = false;
+      };
+    }
+    orderService
+      .getPurchaseRequests({ farmerId, status: statusFilter })
+      .then((list) => {
+        if (active) setLoadState({ key: loadKey, orders: list || [], error: '' });
+      })
+      .catch((err) => {
+        if (active) {
+          setLoadState({
+            key: loadKey,
+            orders: [],
+            error: err.message || 'Unable to load purchase requests.',
+          });
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [loadKey, farmerId, statusFilter]);
+
+  const loading = loadState.key !== loadKey;
+  const orders = loadState.orders;
+  const error = loadState.error;
 
   const updateStatus = async (id, nextStatus) => {
-    await orderService.updatePurchaseRequestStatus(id, nextStatus);
-    refreshData();
-    notify(`Order ${id} marked as ${nextStatus}.`);
+    try {
+      await orderService.updatePurchaseRequestStatus(id, nextStatus);
+      refreshData();
+      notify(`Order ${id} marked as ${nextStatus}.`);
+    } catch (err) {
+      notify(err.message || 'Unable to update purchase request.', 'error');
+    }
   };
 
   return (
@@ -52,7 +87,14 @@ export default function FarmerOrdersPage() {
         ))}
       </div>
 
-      {orders.length === 0 ? (
+      {loading ? (
+        <div className="space-y-4" aria-busy="true">
+          <div className="h-32 rounded-2xl agri-skeleton-pulse" />
+          <div className="h-32 rounded-2xl agri-skeleton-pulse" />
+        </div>
+      ) : error ? (
+        <ErrorState title="Purchase Requests Unavailable" message={error} />
+      ) : orders.length === 0 ? (
         <EmptyState
           icon={ClipboardList}
           title={`No ${statusFilter === 'All' ? '' : statusFilter.toLowerCase()} orders`}

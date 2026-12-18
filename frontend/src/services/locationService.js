@@ -1,4 +1,6 @@
+import { isLiveMode } from '../config/env';
 import { KARNATAKA_PIN_COORDINATES } from '../data/karnatakaMockData';
+import { apiClient } from './apiClient';
 import { readDemoDb } from './store';
 
 /**
@@ -153,5 +155,22 @@ export const locationService = {
       markets,
       geoJson,
     };
+  },
+
+  async fetchNearbyFarmersAndMarkets({ query = '', coordinates = null, maxDistanceKm = null } = {}) {
+    if (!isLiveMode) {
+      return this.getNearbyFarmersAndMarkets({ query, coordinates, maxDistanceKm });
+    }
+    const params = {};
+    if (query && query.trim()) params.query = query.trim();
+    if (coordinates && typeof coordinates.lat === 'number' && typeof coordinates.lng === 'number') {
+      params.lat = coordinates.lat;
+      params.lng = coordinates.lng;
+    }
+    if (maxDistanceKm && Number(maxDistanceKm) > 0) {
+      params.maxDistanceKm = Number(maxDistanceKm);
+    }
+    const { data } = await apiClient.get('/nearby', { params });
+    return data;
   },
 };

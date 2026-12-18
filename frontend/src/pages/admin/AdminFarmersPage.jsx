@@ -1,21 +1,46 @@
-import { useMemo } from 'react';
+import { useEffect, useState } from 'react';
 import { CheckCircle2, MapPin, ShieldAlert } from 'lucide-react';
 import { useApp } from '../../context/useApp';
 import { adminService } from '../../services/adminService';
-import { StatusBadge } from '../../components/common/StatePrimitives';
+import { ErrorState, StatusBadge } from '../../components/common/StatePrimitives';
 
 export default function AdminFarmersPage() {
   const { dataVersion, refreshData, notify } = useApp();
+  const [loadState, setLoadState] = useState({ key: null, farmers: [], error: '' });
 
-  const farmers = useMemo(() => {
-    void dataVersion;
-    return adminService.getFarmers();
+  useEffect(() => {
+    let active = true;
+    adminService
+      .fetchFarmers()
+      .then((list) => {
+        if (active) setLoadState({ key: dataVersion, farmers: list || [], error: '' });
+      })
+      .catch((err) => {
+        if (active) {
+          setLoadState({
+            key: dataVersion,
+            farmers: [],
+            error: err.message || 'Unable to load farmer registry.',
+          });
+        }
+      });
+    return () => {
+      active = false;
+    };
   }, [dataVersion]);
 
-  const handleVerification = (farmerId, nextStatus) => {
-    const f = adminService.updateFarmerVerification(farmerId, nextStatus);
-    refreshData();
-    notify(`${f.farmName} verification set to ${nextStatus}.`);
+  const loading = loadState.key !== dataVersion;
+  const farmers = loadState.farmers;
+  const error = loadState.error;
+
+  const handleVerification = async (farmerId, nextStatus) => {
+    try {
+      const f = await adminService.verifyFarmer(farmerId, nextStatus);
+      refreshData();
+      notify(`${f.farmName} verification set to ${nextStatus}.`);
+    } catch (err) {
+      notify(err.message || 'Unable to update verification status.', 'error');
+    }
   };
 
   return (
@@ -29,7 +54,15 @@ export default function AdminFarmersPage() {
         </p>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+      {loading ? (
+        <div className="space-y-4" aria-busy="true">
+          <div className="h-36 rounded-2xl agri-skeleton-pulse" />
+          <div className="h-36 rounded-2xl agri-skeleton-pulse" />
+        </div>
+      ) : error ? (
+        <ErrorState title="Unable to Load Farmers" message={error} />
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         {farmers.map((f) => (
           <article
             key={f.id}
@@ -94,7 +127,8 @@ export default function AdminFarmersPage() {
             </div>
           </article>
         ))}
-      </div>
+        </div>
+      )}
     </div>
   );
 }

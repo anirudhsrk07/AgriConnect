@@ -1,6 +1,54 @@
+import { isLiveMode } from '../config/env';
+import { apiClient } from './apiClient';
 import { readDemoDb, writeDemoDb } from './store';
 
 export const messageService = {
+  async fetchThreads(user) {
+    if (!isLiveMode) {
+      return this.getThreads(user);
+    }
+    if (!user) return [];
+    const { data: relevant } = await apiClient.get('/messages');
+    const threadMap = new Map();
+    for (const msg of relevant || []) {
+      const key = msg.threadId || `${msg.farmerId}__${msg.buyerId}`;
+      if (!threadMap.has(key)) {
+        threadMap.set(key, {
+          threadKey: key,
+          farmerId: msg.farmerId,
+          farmerName: msg.farmerName,
+          farmName: msg.farmName,
+          buyerId: msg.buyerId,
+          buyerName: msg.buyerName,
+          productId: msg.productId,
+          productName: msg.productName,
+          messages: [],
+          lastMessage: msg,
+        });
+      }
+      const t = threadMap.get(key);
+      t.messages.push(msg);
+      t.lastMessage = msg;
+    }
+    return Array.from(threadMap.values()).sort(
+      (a, b) => new Date(b.lastMessage.timestamp) - new Date(a.lastMessage.timestamp),
+    );
+  },
+
+  async sendMessageAsync(payload) {
+    if (!isLiveMode) {
+      return this.sendMessage(payload);
+    }
+    const { data } = await apiClient.post('/messages', {
+      recipientId: payload.recipientId || undefined,
+      farmerId: payload.farmerId || undefined,
+      buyerId: payload.buyerId || undefined,
+      productId: payload.productId || undefined,
+      text: payload.text,
+    });
+    return data;
+  },
+
   getMessagesForUser(user) {
     const db = readDemoDb();
     if (!user) return [];

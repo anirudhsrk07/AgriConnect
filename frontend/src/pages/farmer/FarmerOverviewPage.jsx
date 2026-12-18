@@ -18,25 +18,60 @@ import {
   PlusCircle,
   Warehouse,
 } from 'lucide-react';
+import { isLiveMode } from '../../config/env';
 import { useApp } from '../../context/useApp';
 import { FARMER_MONTHLY_SALES_SERIES } from '../../data/karnatakaMockData';
 import { productService } from '../../services/productService';
 import { orderService } from '../../services/orderService';
 import { formatINR, formatNumberIN } from '../../utils/formatters';
 import KpiCard from '../../components/common/KpiCard';
-import { StatusBadge } from '../../components/common/StatePrimitives';
+import { ErrorState, StatusBadge } from '../../components/common/StatePrimitives';
 
 export default function FarmerOverviewPage() {
   const { user, dataVersion, refreshData, notify } = useApp();
-  const farmerId = user?.farmerId || 'farmer-1';
+  const farmerId = isLiveMode ? user?.farmerId : user?.farmerId || 'farmer-1';
 
-  const [products, setProducts] = useState([]);
-  const [orders, setOrders] = useState([]);
+  const loadKey = `${farmerId || 'none'}:${dataVersion}`;
+  const [loadState, setLoadState] = useState({ key: null, products: [], orders: [], error: '' });
 
   useEffect(() => {
-    productService.getProducts({ farmerId, includeUnapproved: true }).then(setProducts);
-    orderService.getPurchaseRequests({ farmerId }).then(setOrders);
-  }, [farmerId, dataVersion]);
+    let active = true;
+    if (isLiveMode && !farmerId) {
+      Promise.resolve().then(() => {
+        if (active) setLoadState({ key: loadKey, products: [], orders: [], error: '' });
+      });
+      return () => {
+        active = false;
+      };
+    }
+    Promise.all([
+      productService.getProducts({ farmerId, includeUnapproved: true }),
+      orderService.getPurchaseRequests({ farmerId }),
+    ])
+      .then(([prods, reqs]) => {
+        if (active) {
+          setLoadState({ key: loadKey, products: prods || [], orders: reqs || [], error: '' });
+        }
+      })
+      .catch((err) => {
+        if (active) {
+          setLoadState({
+            key: loadKey,
+            products: [],
+            orders: [],
+            error: err.message || 'Unable to load farmer overview metrics.',
+          });
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [loadKey, farmerId]);
+
+  const loading = loadState.key !== loadKey;
+  const products = loadState.products;
+  const orders = loadState.orders;
+  const error = loadState.error;
 
   const totalInventory = products.reduce((sum, p) => sum + (Number(p.availableQty) || 0), 0);
   const pendingRequests = orders.filter((o) => o.status === 'Pending');
@@ -44,11 +79,48 @@ export default function FarmerOverviewPage() {
     .filter((o) => o.status !== 'Cancelled' && o.status !== 'Rejected')
     .reduce((sum, o) => sum + (o.totalAmount || 0), 0);
 
+  const liveMonthlySeries = (() => {
+    if (!isLiveMode) return FARMER_MONTHLY_SALES_SERIES;
+    const buckets = new Map();
+    for (const o of orders) {
+      if (o.status === 'Cancelled' || o.status === 'Rejected') continue;
+      const month = String(o.createdAt || '').slice(0, 7) || 'Current';
+      const val = Number(o.totalAmount || 0);
+      const prev = buckets.get(month) || { month, directSales: 0, mandiEstimate: 0 };
+      prev.directSales += val;
+      prev.mandiEstimate += Math.round(val * 0.8);
+      buckets.set(month, prev);
+    }
+    return Array.from(buckets.values()).sort((a, b) => a.month.localeCompare(b.month));
+  })();
+
   const handleQuickStatus = async (orderId, status) => {
-    await orderService.updatePurchaseRequestStatus(orderId, status);
-    refreshData();
-    notify(`Order ${orderId} updated to ${status}.`);
+    try {
+      await orderService.updatePurchaseRequestStatus(orderId, status);
+      refreshData();
+      notify(`Order ${orderId} updated to ${status}.`);
+    } catch (err) {
+      notify(err.message || 'Unable to update purchase request.', 'error');
+    }
   };
+
+  if (loading) {
+    return (
+      <div className="space-y-6" aria-busy="true">
+        <div className="h-9 w-72 rounded-xl agri-skeleton-pulse" />
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+          {[...Array(4)].map((_, i) => (
+            <div key={i} className="h-28 rounded-2xl agri-skeleton-pulse" />
+          ))}
+        </div>
+        <div className="h-72 rounded-2xl agri-skeleton-pulse" />
+      </div>
+    );
+  }
+
+  if (error) {
+    return <ErrorState title="Farmer Overview Unavailable" message={error} />;
+  }
 
   return (
     <div className="space-y-6">
@@ -111,21 +183,23 @@ export default function FarmerOverviewPage() {
         <section className="xl:col-span-7 rounded-2xl border border-[#E2DACB] bg-white p-5 sm:p-6 shadow-xs">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
             <div>
-              <h2 className="font-display text-lg font-bold text-[#1B4332]">
+                <h2 className="font-display text-lg font-bold text-[#1B4332]">
                 Direct Sales vs. Estimated Mandi Realization (₹)
               </h2>
               <p className="text-xs text-[#526258]">
-                6-month demonstration trend illustrating middleman margin savings
+                {isLiveMode
+                  ? 'Order-derived revenue compared against typical ~80% mandi net realization'
+                  : '6-month demonstration trend illustrating middleman margin savings'}
               </p>
             </div>
             <span className="rounded-full bg-[#EDF7F0] px-2.5 py-1 text-xs font-semibold text-[#1B4332]">
-              Demo Analytics
+              {isLiveMode ? 'Live Order Analytics' : 'Demo Analytics'}
             </span>
           </div>
 
           <div className="h-72 w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={FARMER_MONTHLY_SALES_SERIES} margin={{ top: 10, right: 12, left: 0, bottom: 0 }}>
+              <BarChart data={liveMonthlySeries} margin={{ top: 10, right: 12, left: 0, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#EFE9DC" />
                 <XAxis dataKey="month" tick={{ fill: '#526258', fontSize: 12 }} />
                 <YAxis

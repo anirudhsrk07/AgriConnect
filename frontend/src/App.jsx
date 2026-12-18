@@ -1,6 +1,7 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AppProvider } from './context/AppContext';
 import ToastContainer from './components/common/ToastContainer';
+import ProtectedRoute from './components/auth/ProtectedRoute';
 
 import PublicLayout from './layouts/PublicLayout';
 import FarmerLayout from './layouts/FarmerLayout';
@@ -52,34 +53,40 @@ export default function App() {
             <Route path="/nearby" element={<NearbyFarmersPage />} />
           </Route>
 
-          {/* Farmer Dashboard Layout & Routes */}
-          <Route path="/farmer" element={<FarmerLayout />}>
-            <Route index element={<FarmerOverviewPage />} />
-            <Route path="products" element={<FarmerProductsPage />} />
-            <Route path="add-product" element={<FarmerAddProductPage />} />
-            <Route path="orders" element={<FarmerOrdersPage />} />
-            <Route path="price-comparison" element={<FarmerPriceComparisonPage />} />
-            <Route path="messages" element={<FarmerMessagesPage />} />
-            <Route path="profile" element={<FarmerProfilePage />} />
+          {/* Farmer Dashboard Layout & Protected Routes */}
+          <Route element={<ProtectedRoute allowedRoles={['farmer', 'admin']} />}>
+            <Route path="/farmer" element={<FarmerLayout />}>
+              <Route index element={<FarmerOverviewPage />} />
+              <Route path="products" element={<FarmerProductsPage />} />
+              <Route path="add-product" element={<FarmerAddProductPage />} />
+              <Route path="orders" element={<FarmerOrdersPage />} />
+              <Route path="price-comparison" element={<FarmerPriceComparisonPage />} />
+              <Route path="messages" element={<FarmerMessagesPage />} />
+              <Route path="profile" element={<FarmerProfilePage />} />
+            </Route>
           </Route>
 
-          {/* Customer Dashboard Layout & Routes */}
-          <Route path="/customer" element={<CustomerLayout />}>
-            <Route index element={<CustomerOverviewPage />} />
-            <Route path="saved" element={<CustomerSavedPage />} />
-            <Route path="requests" element={<CustomerRequestsPage />} />
-            <Route path="messages" element={<CustomerMessagesPage />} />
-            <Route path="profile" element={<CustomerProfilePage />} />
+          {/* Customer Dashboard Layout & Protected Routes */}
+          <Route element={<ProtectedRoute allowedRoles={['customer', 'admin']} />}>
+            <Route path="/customer" element={<CustomerLayout />}>
+              <Route index element={<CustomerOverviewPage />} />
+              <Route path="saved" element={<CustomerSavedPage />} />
+              <Route path="requests" element={<CustomerRequestsPage />} />
+              <Route path="messages" element={<CustomerMessagesPage />} />
+              <Route path="profile" element={<CustomerProfilePage />} />
+            </Route>
           </Route>
 
-          {/* Admin Dashboard Layout & Routes */}
-          <Route path="/admin" element={<AdminLayout />}>
-            <Route index element={<AdminOverviewPage />} />
-            <Route path="users" element={<AdminUsersPage />} />
-            <Route path="farmers" element={<AdminFarmersPage />} />
-            <Route path="moderation" element={<AdminModerationPage />} />
-            <Route path="orders" element={<AdminOrdersPage />} />
-            <Route path="reports" element={<AdminReportsPage />} />
+          {/* Admin Dashboard Layout & Protected Routes */}
+          <Route element={<ProtectedRoute allowedRoles={['admin']} />}>
+            <Route path="/admin" element={<AdminLayout />}>
+              <Route index element={<AdminOverviewPage />} />
+              <Route path="users" element={<AdminUsersPage />} />
+              <Route path="farmers" element={<AdminFarmersPage />} />
+              <Route path="moderation" element={<AdminModerationPage />} />
+              <Route path="orders" element={<AdminOrdersPage />} />
+              <Route path="reports" element={<AdminReportsPage />} />
+            </Route>
           </Route>
 
           <Route path="*" element={<Navigate to="/" replace />} />

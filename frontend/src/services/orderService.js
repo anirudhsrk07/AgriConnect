@@ -1,13 +1,18 @@
-import { env } from '../config/env';
+import { isLiveMode } from '../config/env';
 import { apiClient } from './apiClient';
 import { readDemoDb, writeDemoDb } from './store';
 
 export const orderService = {
   async getPurchaseRequests(filters = {}) {
-    if (!env.useMockData) {
-      const res = await apiClient.get('/purchase-requests', { params: filters });
-      return res.data;
+    if (isLiveMode) {
+      const params = {};
+      if (filters.buyerId) params.buyerId = filters.buyerId;
+      if (filters.farmerId) params.farmerId = filters.farmerId;
+      if (filters.status && filters.status !== 'All') params.status = filters.status;
+      const { data } = await apiClient.get('/purchase-requests', { params });
+      return data;
     }
+
     const db = readDemoDb();
     let list = [...db.purchaseRequests];
     if (filters.buyerId) {
@@ -23,10 +28,23 @@ export const orderService = {
   },
 
   async createPurchaseRequest(payload) {
-    if (!env.useMockData) {
-      const res = await apiClient.post('/purchase-requests', payload);
-      return res.data;
+    if (isLiveMode) {
+      const qty = Number(payload.quantity);
+      if (!qty || qty <= 0) throw new Error('Quantity must be greater than zero.');
+
+      const { data } = await apiClient.post('/purchase-requests', {
+        productId: payload.productId,
+        quantity: qty,
+        buyerName: payload.buyerName,
+        buyerSegment: payload.buyerSegment || 'Consumer',
+        buyerPhone: payload.buyerPhone,
+        buyerLocation: payload.buyerLocation,
+        deliveryMode: payload.deliveryMode || 'Direct Farm Van Delivery',
+        notes: payload.notes?.trim() || '',
+      });
+      return data;
     }
+
     const db = readDemoDb();
     const product = db.products.find((p) => p.id === payload.productId);
     if (!product) throw new Error('Selected product could not be found.');
@@ -64,10 +82,13 @@ export const orderService = {
   },
 
   async updatePurchaseRequestStatus(id, status, statusNote) {
-    if (!env.useMockData) {
-      const res = await apiClient.patch(`/purchase-requests/${id}`, { status, statusNote });
-      return res.data;
+    if (isLiveMode) {
+      const body = { status };
+      if (statusNote !== undefined) body.statusNote = statusNote;
+      const { data } = await apiClient.patch(`/purchase-requests/${id}`, body);
+      return data;
     }
+
     const db = readDemoDb();
     const idx = db.purchaseRequests.findIndex((r) => r.id === id);
     if (idx === -1) throw new Error('Purchase request not found.');

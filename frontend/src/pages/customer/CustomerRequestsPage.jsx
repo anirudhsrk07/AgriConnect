@@ -1,28 +1,63 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { CheckCircle2, ClipboardList, Clock, PackageCheck, Truck, XCircle } from 'lucide-react';
+import { isLiveMode } from '../../config/env';
 import { useApp } from '../../context/useApp';
 import { orderService } from '../../services/orderService';
 import { formatDateTimeShort, formatINR } from '../../utils/formatters';
-import { EmptyState, StatusBadge } from '../../components/common/StatePrimitives';
+import { EmptyState, ErrorState, StatusBadge } from '../../components/common/StatePrimitives';
 
 const STEPS = ['Pending', 'Accepted', 'Dispatched', 'Completed'];
 
 export default function CustomerRequestsPage() {
   const { user, dataVersion, refreshData, notify } = useApp();
-  const buyerId = user?.id || 'user-customer-1';
+  const buyerId = isLiveMode ? user?.id : user?.id || 'user-customer-1';
 
-  const [requests, setRequests] = useState([]);
   const [filter, setFilter] = useState('All');
+  const loadKey = `${buyerId || 'none'}:${filter}:${dataVersion}`;
+  const [loadState, setLoadState] = useState({ key: null, requests: [], error: '' });
 
   useEffect(() => {
-    orderService.getPurchaseRequests({ buyerId, status: filter }).then(setRequests);
-  }, [buyerId, filter, dataVersion]);
+    let active = true;
+    if (isLiveMode && !buyerId) {
+      Promise.resolve().then(() => {
+        if (active) setLoadState({ key: loadKey, requests: [], error: '' });
+      });
+      return () => {
+        active = false;
+      };
+    }
+    orderService
+      .getPurchaseRequests({ buyerId, status: filter })
+      .then((list) => {
+        if (active) setLoadState({ key: loadKey, requests: list || [], error: '' });
+      })
+      .catch((err) => {
+        if (active) {
+          setLoadState({
+            key: loadKey,
+            requests: [],
+            error: err.message || 'Unable to load purchase requests.',
+          });
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [loadKey, buyerId, filter]);
+
+  const loading = loadState.key !== loadKey;
+  const requests = loadState.requests;
+  const error = loadState.error;
 
   const handleCancel = async (id) => {
-    await orderService.updatePurchaseRequestStatus(id, 'Cancelled');
-    refreshData();
-    notify(`Purchase request ${id} cancelled.`, 'info');
+    try {
+      await orderService.updatePurchaseRequestStatus(id, 'Cancelled');
+      refreshData();
+      notify(`Purchase request ${id} cancelled.`, 'info');
+    } catch (err) {
+      notify(err.message || 'Unable to cancel purchase request.', 'error');
+    }
   };
 
   return (
@@ -53,7 +88,14 @@ export default function CustomerRequestsPage() {
         ))}
       </div>
 
-      {requests.length === 0 ? (
+      {loading ? (
+        <div className="space-y-4" aria-busy="true">
+          <div className="h-36 rounded-2xl agri-skeleton-pulse" />
+          <div className="h-36 rounded-2xl agri-skeleton-pulse" />
+        </div>
+      ) : error ? (
+        <ErrorState title="Purchase Requests Unavailable" message={error} />
+      ) : requests.length === 0 ? (
         <EmptyState
           icon={ClipboardList}
           title="No purchase requests in this status"

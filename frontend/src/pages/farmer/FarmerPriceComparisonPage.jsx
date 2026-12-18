@@ -9,26 +9,58 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import { isLiveMode } from '../../config/env';
 import { useApp } from '../../context/useApp';
 import { productService } from '../../services/productService';
 import { marketPriceService } from '../../services/marketPriceService';
 import { formatINR } from '../../utils/formatters';
-import { DemoBanner } from '../../components/common/StatePrimitives';
+import { ErrorState } from '../../components/common/StatePrimitives';
 
 export default function FarmerPriceComparisonPage() {
   const { user, dataVersion } = useApp();
-  const farmerId = user?.farmerId || 'farmer-1';
-  const [comparisons, setComparisons] = useState([]);
+  const farmerId = isLiveMode ? user?.farmerId : user?.farmerId || 'farmer-1';
+  const loadKey = `${farmerId || 'none'}:${dataVersion}`;
+  const [loadState, setLoadState] = useState({ key: null, comparisons: [], error: '' });
 
   useEffect(() => {
-    productService.getProducts({ farmerId, includeUnapproved: true }).then((items) => {
-      const enriched = items.map((p) => ({
-        product: p,
-        apmc: marketPriceService.getPriceComparisonForCrop(p.apmcCropKey, p.price, p.unit),
-      }));
-      setComparisons(enriched);
-    });
-  }, [farmerId, dataVersion]);
+    let active = true;
+    if (isLiveMode && !farmerId) {
+      Promise.resolve().then(() => {
+        if (active) setLoadState({ key: loadKey, comparisons: [], error: '' });
+      });
+      return () => {
+        active = false;
+      };
+    }
+    Promise.all([
+      productService.getProducts({ farmerId, includeUnapproved: true }),
+      marketPriceService.getMarketPrices(),
+    ])
+      .then(([items, prices]) => {
+        if (!active) return;
+        const enriched = items.map((p) => ({
+          product: p,
+          apmc: marketPriceService.computeComparisonFromRows(prices, p.apmcCropKey, p.price, p.unit),
+        }));
+        setLoadState({ key: loadKey, comparisons: enriched, error: '' });
+      })
+      .catch((err) => {
+        if (active) {
+          setLoadState({
+            key: loadKey,
+            comparisons: [],
+            error: err.message || 'Unable to load market comparison data.',
+          });
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [loadKey, farmerId]);
+
+  const loading = loadState.key !== loadKey;
+  const comparisons = loadState.comparisons;
+  const error = loadState.error;
 
   const chartData = comparisons
     .filter((c) => c.apmc)
@@ -50,9 +82,24 @@ export default function FarmerPriceComparisonPage() {
         </p>
       </div>
 
-      <DemoBanner compact extraText="Benchmark comparisons use the Karnataka APMC demonstration dataset (₹/kg derived from ₹/Quintal)." />
+      <div
+        role="note"
+        className="rounded-2xl border border-[#FDE68A] bg-[#FFFBEB] px-4 py-3 text-xs sm:text-sm text-[#92400E]"
+      >
+        <strong className="font-bold">Sample APMC Benchmark Dataset:</strong> Benchmark comparisons use
+        stored Karnataka APMC demonstration prices (₹/kg derived from ₹/Quintal). Verify timestamps and
+        data source labels in the Market Prices board before pricing.
+      </div>
 
-      {chartData.length > 0 && (
+      {loading && (
+        <div className="h-44 rounded-2xl agri-skeleton-pulse" aria-busy="true" />
+      )}
+
+      {!loading && error && (
+        <ErrorState title="Unable to load market comparison" message={error} />
+      )}
+
+      {!loading && !error && chartData.length > 0 && (
         <section className="rounded-2xl border border-[#E2DACB] bg-white p-6 shadow-xs">
           <h2 className="font-display text-lg font-bold text-[#1B4332] mb-4">
             Your Price vs. APMC Modal &amp; Max Rate (₹ / kg)

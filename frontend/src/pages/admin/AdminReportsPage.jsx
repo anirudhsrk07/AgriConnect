@@ -1,22 +1,47 @@
-import { useMemo } from 'react';
+import { useEffect, useState } from 'react';
 import { CheckCircle2, Eye, XCircle } from 'lucide-react';
 import { useApp } from '../../context/useApp';
 import { adminService } from '../../services/adminService';
 import { formatDateTimeShort } from '../../utils/formatters';
-import { StatusBadge } from '../../components/common/StatePrimitives';
+import { ErrorState, StatusBadge } from '../../components/common/StatePrimitives';
 
 export default function AdminReportsPage() {
   const { dataVersion, refreshData, notify } = useApp();
+  const [loadState, setLoadState] = useState({ key: null, reports: [], error: '' });
 
-  const reports = useMemo(() => {
-    void dataVersion;
-    return adminService.getReports();
+  useEffect(() => {
+    let active = true;
+    adminService
+      .fetchReports()
+      .then((list) => {
+        if (active) setLoadState({ key: dataVersion, reports: list || [], error: '' });
+      })
+      .catch((err) => {
+        if (active) {
+          setLoadState({
+            key: dataVersion,
+            reports: [],
+            error: err.message || 'Unable to load governance reports.',
+          });
+        }
+      });
+    return () => {
+      active = false;
+    };
   }, [dataVersion]);
 
-  const handleStatus = (id, status) => {
-    adminService.updateReportStatus(id, status);
-    refreshData();
-    notify(`Report ${id} marked as ${status}.`);
+  const loading = loadState.key !== dataVersion;
+  const reports = loadState.reports;
+  const error = loadState.error;
+
+  const handleStatus = async (id, status) => {
+    try {
+      await adminService.updateReportStatusAsync(id, status);
+      refreshData();
+      notify(`Report ${id} marked as ${status}.`);
+    } catch (err) {
+      notify(err.message || 'Unable to update report status.', 'error');
+    }
   };
 
   return (
@@ -30,7 +55,15 @@ export default function AdminReportsPage() {
         </p>
       </div>
 
-      <div className="space-y-4">
+      {loading ? (
+        <div className="space-y-4" aria-busy="true">
+          <div className="h-32 rounded-2xl agri-skeleton-pulse" />
+          <div className="h-32 rounded-2xl agri-skeleton-pulse" />
+        </div>
+      ) : error ? (
+        <ErrorState title="Unable to Load Reports" message={error} />
+      ) : (
+        <div className="space-y-4">
         {reports.map((rep) => (
           <article
             key={rep.id}
@@ -92,7 +125,8 @@ export default function AdminReportsPage() {
             </p>
           </article>
         ))}
-      </div>
+        </div>
+      )}
     </div>
   );
 }

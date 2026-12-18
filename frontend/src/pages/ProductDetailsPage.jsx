@@ -27,7 +27,12 @@ export default function ProductDetailsPage() {
   const navigate = useNavigate();
   const { user, savedIds, toggleSaved, refreshData, notify } = useApp();
 
-  const [loadState, setLoadState] = useState({ id: null, product: null, error: '' });
+  const [loadState, setLoadState] = useState({
+    id: null,
+    product: null,
+    apmcComparison: null,
+    error: '',
+  });
 
   // Purchase request form state
   const [quantity, setQuantity] = useState(1);
@@ -50,16 +55,28 @@ export default function ProductDetailsPage() {
     let active = true;
     productService
       .getProductById(id)
-      .then((item) => {
+      .then(async (item) => {
         if (!active) return;
         if (!item) {
           setLoadState({
             id,
             product: null,
+            apmcComparison: null,
             error: 'This harvest listing was not found or has been removed.',
           });
         } else {
-          setLoadState({ id, product: item, error: '' });
+          let apmcComparison = null;
+          try {
+            apmcComparison = await marketPriceService.fetchPriceComparison(
+              item.apmcCropKey,
+              item.price,
+              item.unit,
+            );
+          } catch {
+            // Benchmark is optional
+          }
+          if (!active) return;
+          setLoadState({ id, product: item, apmcComparison, error: '' });
           setQuantity(item.minOrderQty || 1);
         }
       })
@@ -68,6 +85,7 @@ export default function ProductDetailsPage() {
           setLoadState({
             id,
             product: null,
+            apmcComparison: null,
             error: err.message || 'Unable to load product details.',
           });
         }
@@ -79,6 +97,7 @@ export default function ProductDetailsPage() {
 
   const loading = loadState.id !== id;
   const product = loadState.product;
+  const apmcComparison = loadState.apmcComparison;
   const error = loadState.error;
 
   if (loading) {
@@ -105,11 +124,6 @@ export default function ProductDetailsPage() {
   }
 
   const isSaved = savedIds.includes(product.id);
-  const apmcComparison = marketPriceService.getPriceComparisonForCrop(
-    product.apmcCropKey,
-    product.price,
-    product.unit,
-  );
 
   const handlePurchaseRequest = async (e) => {
     e.preventDefault();
@@ -126,6 +140,9 @@ export default function ProductDetailsPage() {
       setSubmittingRequest(true);
       const req = await orderService.createPurchaseRequest({
         productId: product.id,
+        farmerId: product.farmerId,
+        unit: product.unit,
+        unitPrice: product.price,
         quantity,
         buyerId: user?.id || 'user-customer-1',
         buyerName,
@@ -145,25 +162,29 @@ export default function ProductDetailsPage() {
     }
   };
 
-  const handleSendContactMessage = (e) => {
+  const handleSendContactMessage = async (e) => {
     e.preventDefault();
     if (!messageText.trim()) return;
-    messageService.sendMessage({
-      farmerId: product.farmerId,
-      farmerName: product.farmerName,
-      farmName: product.farmName,
-      buyerId: user?.id || 'user-customer-1',
-      buyerName: user?.name || buyerName,
-      productId: product.id,
-      productName: product.name,
-      senderRole: 'customer',
-      senderName: user?.name || buyerName,
-      text: messageText,
-    });
-    setMessageText('');
-    setContactOpen(false);
-    refreshData();
-    notify(`Direct message delivered to ${product.farmerName}.`);
+    try {
+      await messageService.sendMessageAsync({
+        farmerId: product.farmerId,
+        farmerName: product.farmerName,
+        farmName: product.farmName,
+        buyerId: user?.id || 'user-customer-1',
+        buyerName: user?.name || buyerName,
+        productId: product.id,
+        productName: product.name,
+        senderRole: 'customer',
+        senderName: user?.name || buyerName,
+        text: messageText,
+      });
+      setMessageText('');
+      setContactOpen(false);
+      refreshData();
+      notify(`Direct message delivered to ${product.farmerName}.`);
+    } catch (err) {
+      notify(err.message || 'Unable to send message right now.', 'error');
+    }
   };
 
   return (
@@ -354,7 +375,9 @@ export default function ProductDetailsPage() {
                 </div>
                 <div className="flex items-center gap-1.5">
                   <Phone className="h-3.5 w-3.5 text-[#2D6A4F]" aria-hidden="true" />
-                  <span className="font-semibold text-[#1E2923]">{product.farmer.phone}</span>
+                  <span className="font-semibold text-[#1E2923]">
+                    {product.farmer.phone || 'Message farmer for direct contact'}
+                  </span>
                 </div>
               </div>
             )}

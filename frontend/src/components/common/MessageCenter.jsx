@@ -1,45 +1,87 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { MessageSquare, Send, Sprout, User } from 'lucide-react';
 import { useApp } from '../../context/useApp';
 import { messageService } from '../../services/messageService';
 import { formatDateTimeShort } from '../../utils/formatters';
-import { EmptyState } from './StatePrimitives';
+import { EmptyState, ErrorState } from './StatePrimitives';
 
 export default function MessageCenter({ role = 'customer' }) {
   const { user, dataVersion, refreshData, notify } = useApp();
   void dataVersion;
 
-  const effectiveUser =
-    user ||
-    (role === 'farmer'
-      ? { id: 'user-farmer-1', role: 'farmer', farmerId: 'farmer-1', name: 'Manjunath Reddy' }
-      : { id: 'user-customer-1', role: 'customer', name: 'Ananya Deshpande' });
+  const effectiveUser = useMemo(
+    () =>
+      user ||
+      (role === 'farmer'
+        ? { id: 'user-farmer-1', role: 'farmer', farmerId: 'farmer-1', name: 'Manjunath Reddy' }
+        : { id: 'user-customer-1', role: 'customer', name: 'Ananya Deshpande' }),
+    [user, role],
+  );
 
-  const threads = messageService.getThreads(effectiveUser);
+  const loadKey = `${effectiveUser?.id || 'guest'}:${effectiveUser?.farmerId || ''}:${dataVersion}`;
+  const [loadState, setLoadState] = useState({ key: null, threads: [], error: '' });
   const [selectedKey, setSelectedKey] = useState(null);
   const [draft, setDraft] = useState('');
 
+  useEffect(() => {
+    let active = true;
+    messageService
+      .fetchThreads(effectiveUser)
+      .then((list) => {
+        if (active) setLoadState({ key: loadKey, threads: list || [], error: '' });
+      })
+      .catch((err) => {
+        if (active) {
+          setLoadState({
+            key: loadKey,
+            threads: [],
+            error: err.message || 'Unable to load direct messages.',
+          });
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [loadKey, effectiveUser]);
+
+  const loading = loadState.key !== loadKey;
+  const threads = loadState.threads;
+  const error = loadState.error;
+
   const activeThread = threads.find((t) => t.threadKey === selectedKey) || threads[0] || null;
 
-  const handleSend = (e) => {
+  const handleSend = async (e) => {
     e.preventDefault();
     if (!draft.trim() || !activeThread) return;
-    messageService.sendMessage({
-      farmerId: activeThread.farmerId,
-      farmerName: activeThread.farmerName,
-      farmName: activeThread.farmName,
-      buyerId: activeThread.buyerId,
-      buyerName: activeThread.buyerName,
-      productId: activeThread.productId,
-      productName: activeThread.productName,
-      senderRole: role,
-      senderName: effectiveUser.name,
-      text: draft,
-    });
-    setDraft('');
-    refreshData();
-    notify('Message sent.');
+    try {
+      await messageService.sendMessageAsync({
+        recipientId: role === 'farmer' ? activeThread.buyerId : undefined,
+        farmerId: activeThread.farmerId,
+        farmerName: activeThread.farmerName,
+        farmName: activeThread.farmName,
+        buyerId: activeThread.buyerId,
+        buyerName: activeThread.buyerName,
+        productId: activeThread.productId,
+        productName: activeThread.productName,
+        senderRole: role,
+        senderName: effectiveUser.name,
+        text: draft,
+      });
+      setDraft('');
+      refreshData();
+      notify('Message sent.');
+    } catch (err) {
+      notify(err.message || 'Unable to send message.', 'error');
+    }
   };
+
+  if (loading) {
+    return <div className="h-72 rounded-3xl agri-skeleton-pulse" aria-busy="true" />;
+  }
+
+  if (error) {
+    return <ErrorState title="Messages Unavailable" message={error} />;
+  }
 
   if (!threads.length) {
     return (

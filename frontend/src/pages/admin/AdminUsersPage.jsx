@@ -1,19 +1,43 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Search } from 'lucide-react';
 import { useApp } from '../../context/useApp';
 import { adminService } from '../../services/adminService';
-import { StatusBadge } from '../../components/common/StatePrimitives';
+import { ErrorState, StatusBadge } from '../../components/common/StatePrimitives';
 import SortableTable from '../../components/common/SortableTable';
 
 export default function AdminUsersPage() {
   const { dataVersion, refreshData, notify } = useApp();
   const [query, setQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState('All');
+  const [loadState, setLoadState] = useState({ key: null, users: [], error: '' });
+
+  useEffect(() => {
+    let active = true;
+    adminService
+      .fetchUsers()
+      .then((list) => {
+        if (active) setLoadState({ key: dataVersion, users: list || [], error: '' });
+      })
+      .catch((err) => {
+        if (active) {
+          setLoadState({
+            key: dataVersion,
+            users: [],
+            error: err.message || 'Unable to load platform users.',
+          });
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [dataVersion]);
+
+  const loading = loadState.key !== dataVersion;
+  const allUsers = loadState.users;
+  const error = loadState.error;
 
   const users = useMemo(() => {
-    void dataVersion;
-    const all = adminService.getUsers();
-    return all.filter((u) => {
+    return allUsers.filter((u) => {
       const matchesRole = roleFilter === 'All' || u.role === roleFilter;
       const q = query.trim().toLowerCase();
       const matchesQuery =
@@ -23,12 +47,17 @@ export default function AdminUsersPage() {
         u.district.toLowerCase().includes(q);
       return matchesRole && matchesQuery;
     });
-  }, [query, roleFilter, dataVersion]);
+  }, [allUsers, query, roleFilter]);
 
-  const handleToggle = (user) => {
-    const updated = adminService.toggleUserStatus(user.id);
-    refreshData();
-    notify(`Account for ${updated.name} marked ${updated.status}.`, 'info');
+  const handleToggle = async (user) => {
+    const nextStatus = user.status === 'Active' ? 'Suspended' : 'Active';
+    try {
+      const updated = await adminService.updateUserStatus(user.id, nextStatus);
+      refreshData();
+      notify(`Account for ${updated.name} marked ${updated.status}.`, 'info');
+    } catch (err) {
+      notify(err.message || 'Unable to update user status.', 'error');
+    }
   };
 
   const columns = [
@@ -129,12 +158,18 @@ export default function AdminUsersPage() {
         </select>
       </div>
 
-      <SortableTable
-        caption="AgriConnect Registered User Directory"
-        columns={columns}
-        rows={users}
-        initialSortKey="name"
-      />
+      {loading ? (
+        <div className="h-56 rounded-2xl agri-skeleton-pulse" aria-busy="true" />
+      ) : error ? (
+        <ErrorState title="Unable to Load Users" message={error} />
+      ) : (
+        <SortableTable
+          caption="AgriConnect Registered User Directory"
+          columns={columns}
+          rows={users}
+          initialSortKey="name"
+        />
+      )}
     </div>
   );
 }

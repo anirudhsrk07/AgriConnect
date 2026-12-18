@@ -1,32 +1,55 @@
 import axios from 'axios';
-import { env } from '../config/env';
+import { env, isLiveMode } from '../config/env';
+import { supabase } from './supabaseClient';
 
-/**
- * Centralized Axios client prepared for future FastAPI backend integration.
- * When VITE_USE_MOCK_DATA=true (default for academic demo), service modules
- * use the local Karnataka demonstration store instead of hitting unstarted backend ports.
- */
+const rawBaseUrl = (env.apiBaseUrl || 'http://127.0.0.1:8000').trim().replace(/\/+$/, '');
+export const apiOrigin = rawBaseUrl.replace(/\/api\/v1$/i, '');
+export const apiV1BaseUrl = `${apiOrigin}/api/v1`;
+
+export function extractApiErrorMessage(err, fallback = 'Request failed. Please try again.') {
+  const detail = err?.response?.data?.detail;
+  if (typeof detail === 'string' && detail.trim()) {
+    return detail;
+  }
+  if (Array.isArray(detail) && detail.length > 0) {
+    return detail
+      .map((item) => item?.msg || JSON.stringify(item))
+      .filter(Boolean)
+      .join('; ');
+  }
+  return err?.response?.data?.message || err?.message || fallback;
+}
+
 export const apiClient = axios.create({
-  baseURL: env.apiBaseUrl,
-  timeout: 10000,
+  baseURL: apiV1BaseUrl,
+  timeout: 15000,
   headers: {
     'Content-Type': 'application/json',
-    Accept: 'application/json',
   },
 });
 
 apiClient.interceptors.request.use(
-  (config) => {
+  async (config) => {
     try {
-      const raw = localStorage.getItem('agriconnect_demo_session_v1');
-      if (raw) {
-        const session = JSON.parse(raw);
-        if (session?.accessToken) {
-          config.headers.Authorization = `Bearer ${session.accessToken}`;
+      if (isLiveMode) {
+        if (supabase) {
+          const { data } = await supabase.auth.getSession();
+          const accessToken = data?.session?.access_token;
+          if (accessToken) {
+            config.headers.Authorization = `Bearer ${accessToken}`;
+          }
+        }
+      } else {
+        const raw = localStorage.getItem('agriconnect_demo_session_v1');
+        if (raw) {
+          const session = JSON.parse(raw);
+          if (session?.accessToken) {
+            config.headers.Authorization = `Bearer ${session.accessToken}`;
+          }
         }
       }
     } catch {
-      // Ignore storage read errors in restricted contexts
+      // Ignore token lookup errors; FastAPI enforces auth and returns 401 when required
     }
     return config;
   },
@@ -36,31 +59,31 @@ apiClient.interceptors.request.use(
 apiClient.interceptors.response.use(
   (response) => response,
   (error) => {
-    const normalized = {
-      status: error.response?.status || 0,
-      message:
-        error.response?.data?.detail ||
-        error.response?.data?.message ||
-        error.message ||
-        'Unable to reach AgriConnect API server.',
-      isNetworkError: !error.response,
-    };
-    return Promise.reject(normalized);
+    const message = extractApiErrorMessage(error);
+    const enriched = error instanceof Error ? error : new Error(message);
+    enriched.message = message;
+    enriched.userMessage = message;
+    enriched.status = error?.response?.status;
+    return Promise.reject(enriched);
   },
 );
 
 export async function checkBackendHealth() {
-  if (env.useMockData) {
+  if (!isLiveMode) {
     return {
-      mode: 'demo',
-      reachable: false,
-      detail: 'Running on local Karnataka demonstration dataset (VITE_USE_MOCK_DATA=true).',
+      status: 'demo',
+      mode: 'mock',
+      message: 'Running in labeled demonstration mode (VITE_USE_MOCK_DATA=true).',
     };
   }
   try {
-    const res = await apiClient.get('/health');
-    return { mode: 'live', reachable: true, detail: res.data };
+    const res = await axios.get(`${apiOrigin}/health`, { timeout: 5000 });
+    return res.data;
   } catch (err) {
-    return { mode: 'fallback', reachable: false, detail: err.message };
+    return {
+      status: 'offline',
+      mode: 'live',
+      error: extractApiErrorMessage(err, 'FastAPI backend unreachable'),
+    };
   }
 }

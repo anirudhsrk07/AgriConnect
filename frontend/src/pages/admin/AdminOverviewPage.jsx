@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Area,
   AreaChart,
@@ -15,13 +15,54 @@ import { useApp } from '../../context/useApp';
 import { adminService } from '../../services/adminService';
 import { formatINR } from '../../utils/formatters';
 import KpiCard from '../../components/common/KpiCard';
+import { ErrorState } from '../../components/common/StatePrimitives';
 
 export default function AdminOverviewPage() {
   const { dataVersion } = useApp();
-  const analytics = useMemo(() => {
-    void dataVersion;
-    return adminService.getPlatformAnalytics();
+  const [loadState, setLoadState] = useState({ key: null, analytics: null, error: '' });
+
+  useEffect(() => {
+    let active = true;
+    adminService
+      .fetchPlatformAnalytics()
+      .then((data) => {
+        if (active) setLoadState({ key: dataVersion, analytics: data, error: '' });
+      })
+      .catch((err) => {
+        if (active) {
+          setLoadState({
+            key: dataVersion,
+            analytics: null,
+            error: err.message || 'Unable to load platform analytics.',
+          });
+        }
+      });
+    return () => {
+      active = false;
+    };
   }, [dataVersion]);
+
+  const loading = loadState.key !== dataVersion;
+  const analytics = loadState.analytics;
+  const error = loadState.error;
+
+  if (loading) {
+    return (
+      <div className="space-y-6" aria-busy="true">
+        <div className="h-9 w-72 rounded-xl agri-skeleton-pulse" />
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
+          {[...Array(5)].map((_, i) => (
+            <div key={i} className="h-28 rounded-2xl agri-skeleton-pulse" />
+          ))}
+        </div>
+        <div className="h-72 rounded-2xl agri-skeleton-pulse" />
+      </div>
+    );
+  }
+
+  if (error || !analytics) {
+    return <ErrorState title="Analytics Unavailable" message={error} />;
+  }
 
   const { summary, monthlySeries, categoryBreakdown } = analytics;
 

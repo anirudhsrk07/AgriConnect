@@ -15,10 +15,11 @@ import { Database, RotateCcw, Search, TrendingDown, TrendingUp } from 'lucide-re
 import { marketPriceService } from '../services/marketPriceService';
 import { formatINR, formatNumberIN } from '../utils/formatters';
 import SortableTable from '../components/common/SortableTable';
-import { EmptyState } from '../components/common/StatePrimitives';
+import { EmptyState, ErrorState } from '../components/common/StatePrimitives';
 
 export default function MarketPricesPage() {
-  const [allRows, setAllRows] = useState([]);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [loadState, setLoadState] = useState({ key: null, rows: [], error: '' });
   const [query, setQuery] = useState('');
   const [commodityFilter, setCommodityFilter] = useState('All');
   const [marketFilter, setMarketFilter] = useState('All');
@@ -26,13 +27,33 @@ export default function MarketPricesPage() {
   const [selectedRowId, setSelectedRowId] = useState('mp-1');
 
   useEffect(() => {
-    marketPriceService.getMarketPrices().then((data) => {
-      setAllRows(data);
-      if (data.length && !data.some((d) => d.id === selectedRowId)) {
-        setSelectedRowId(data[0].id);
-      }
-    });
-  }, [selectedRowId]);
+    let active = true;
+    marketPriceService
+      .getMarketPrices()
+      .then((data) => {
+        if (!active) return;
+        setLoadState({ key: reloadKey, rows: data || [], error: '' });
+        if (data?.length) {
+          setSelectedRowId((prev) => (data.some((d) => d.id === prev) ? prev : data[0].id));
+        }
+      })
+      .catch((err) => {
+        if (active) {
+          setLoadState({
+            key: reloadKey,
+            rows: [],
+            error: err.message || 'Unable to load APMC market prices.',
+          });
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [reloadKey]);
+
+  const loading = loadState.key !== reloadKey;
+  const allRows = loadState.rows;
+  const error = loadState.error;
 
   const commodities = useMemo(
     () => ['All', ...new Set(allRows.map((r) => r.commodity))],
@@ -189,6 +210,28 @@ export default function MarketPricesPage() {
       ),
     },
   ];
+
+  if (loading) {
+    return (
+      <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8 space-y-6" aria-busy="true">
+        <div className="h-10 w-72 rounded-xl agri-skeleton-pulse" />
+        <div className="h-64 rounded-2xl agri-skeleton-pulse" />
+        <div className="h-72 rounded-2xl agri-skeleton-pulse" />
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="mx-auto max-w-3xl px-4 py-12">
+        <ErrorState
+          title="Unable to Load APMC Market Prices"
+          message={error}
+          onRetry={() => setReloadKey((k) => k + 1)}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8 space-y-6">

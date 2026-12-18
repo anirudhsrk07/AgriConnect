@@ -1,9 +1,9 @@
 import { AlertCircle, Database, RefreshCw, Sprout } from 'lucide-react';
 import { DATA_DISCLAIMER } from '../../data/karnatakaMockData';
-import { isSupabaseConfigured } from '../../config/env';
+import { isLiveMode } from '../../config/env';
 
 export function DemoBanner({ compact = false, extraText }) {
-  if (isSupabaseConfigured) return null;
+  if (isLiveMode) return null;
   return (
     <div
       role="note"

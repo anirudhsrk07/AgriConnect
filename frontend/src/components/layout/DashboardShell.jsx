@@ -20,7 +20,7 @@ export default function DashboardShell({
   demoAccountId,
 }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const { user, logout, loginAsDemo, resetAllDemoData } = useApp();
+  const { user, isLiveMode, logout, loginAsDemo, resetAllDemoData } = useApp();
   const navigate = useNavigate();
 
   const handleLogout = async () => {
@@ -86,7 +86,7 @@ export default function DashboardShell({
             <p className="text-xs text-[#526258] truncate">
               {user?.organization || 'Karnataka Demo Account'}
             </p>
-            {demoAccountId && (!user || user.role !== portalBadge.toLowerCase().split(' ')[0]) && (
+            {!isLiveMode && demoAccountId && (!user || user.role !== portalBadge.toLowerCase().split(' ')[0]) && (
               <button
                 type="button"
                 onClick={() => loginAsDemo(demoAccountId)}
@@ -136,14 +136,16 @@ export default function DashboardShell({
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             Back to Public Marketplace
           </Link>
-          <button
-            type="button"
-            onClick={resetAllDemoData}
-            className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-[#526258] hover:bg-[#FAF8F3] hover:text-[#1B4332]"
-          >
-            <RotateCcw className="h-4 w-4" aria-hidden="true" />
-            Reset Demo Dataset
-          </button>
+          {!isLiveMode && (
+            <button
+              type="button"
+              onClick={resetAllDemoData}
+              className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-[#526258] hover:bg-[#FAF8F3] hover:text-[#1B4332]"
+            >
+              <RotateCcw className="h-4 w-4" aria-hidden="true" />
+              Reset Demo Dataset
+            </button>
+          )}
           {user && (
             <button
               type="button"

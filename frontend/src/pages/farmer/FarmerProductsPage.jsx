@@ -1,39 +1,79 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { Edit3, PlusCircle, Trash2 } from 'lucide-react';
+import { isLiveMode } from '../../config/env';
 import { useApp } from '../../context/useApp';
 import { productService } from '../../services/productService';
 import { formatDateShort, formatINR, formatNumberIN } from '../../utils/formatters';
-import { EmptyState, StatusBadge } from '../../components/common/StatePrimitives';
+import { EmptyState, ErrorState, StatusBadge } from '../../components/common/StatePrimitives';
 import ModalDialog from '../../components/common/ModalDialog';
 import FarmerProductForm from '../../components/farmer/FarmerProductForm';
 
 export default function FarmerProductsPage() {
+  const navigate = useNavigate();
   const { user, dataVersion, refreshData, notify } = useApp();
-  const farmerId = user?.farmerId || 'farmer-1';
+  const farmerId = isLiveMode ? user?.farmerId : user?.farmerId || 'farmer-1';
 
-  const [products, setProducts] = useState([]);
+  const loadKey = `${farmerId || 'none'}:${dataVersion}`;
+  const [loadState, setLoadState] = useState({ key: null, products: [], error: '' });
   const [editingProduct, setEditingProduct] = useState(null);
   const [deletingProduct, setDeletingProduct] = useState(null);
 
   useEffect(() => {
-    productService.getProducts({ farmerId, includeUnapproved: true }).then(setProducts);
-  }, [farmerId, dataVersion]);
+    let active = true;
+    if (isLiveMode && !farmerId) {
+      Promise.resolve().then(() => {
+        if (active) setLoadState({ key: loadKey, products: [], error: '' });
+      });
+      return () => {
+        active = false;
+      };
+    }
+    productService
+      .getProducts({ farmerId, includeUnapproved: true })
+      .then((list) => {
+        if (active) setLoadState({ key: loadKey, products: list || [], error: '' });
+      })
+      .catch((err) => {
+        if (active) {
+          setLoadState({
+            key: loadKey,
+            products: [],
+            error: err.message || 'Unable to load your produce listings.',
+          });
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [loadKey, farmerId]);
+
+  const loading = loadState.key !== loadKey;
+  const products = loadState.products;
+  const error = loadState.error;
 
   const handleUpdate = async (updates) => {
     if (!editingProduct) return;
-    await productService.updateProduct(editingProduct.id, updates);
-    setEditingProduct(null);
-    refreshData();
-    notify('Produce listing updated.');
+    try {
+      await productService.updateProduct(editingProduct.id, updates);
+      setEditingProduct(null);
+      refreshData();
+      notify('Produce listing updated.');
+    } catch (err) {
+      notify(err.message || 'Unable to update produce listing.', 'error');
+    }
   };
 
   const handleDelete = async () => {
     if (!deletingProduct) return;
-    await productService.deleteProduct(deletingProduct.id);
-    setDeletingProduct(null);
-    refreshData();
-    notify('Produce listing deleted from inventory.', 'info');
+    try {
+      await productService.deleteProduct(deletingProduct.id);
+      setDeletingProduct(null);
+      refreshData();
+      notify('Produce listing deleted from inventory.', 'info');
+    } catch (err) {
+      notify(err.message || 'Unable to delete produce listing.', 'error');
+    }
   };
 
   return (
@@ -57,12 +97,20 @@ export default function FarmerProductsPage() {
         </Link>
       </div>
 
-      {products.length === 0 ? (
+      {loading ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5" aria-busy="true">
+          {[...Array(3)].map((_, i) => (
+            <div key={i} className="h-72 rounded-2xl agri-skeleton-pulse" />
+          ))}
+        </div>
+      ) : error ? (
+        <ErrorState title="Inventory Unavailable" message={error} />
+      ) : products.length === 0 ? (
         <EmptyState
           title="No produce listed yet"
           description="Publish your first harvest lot so nearby buyers and wholesalers can send purchase requests."
           actionLabel="Add First Product"
-          onAction={() => {}}
+          onAction={() => navigate('/farmer/add-product')}
         />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">

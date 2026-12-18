@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
   ArrowRight,
@@ -15,8 +15,9 @@ import { DEMO_PREVIEW_ACCOUNTS } from '../services/authService';
 import { getSupabaseStatus } from '../services/supabaseClient';
 
 export default function LoginPage() {
-  const { login, loginAsDemo } = useApp();
+  const { login, loginAsDemo, isLiveMode } = useApp();
   const navigate = useNavigate();
+  const location = useLocation();
   const supabaseStatus = getSupabaseStatus();
 
   const [email, setEmail] = useState('');
@@ -65,7 +66,12 @@ export default function LoginPage() {
     try {
       setSubmitting(true);
       const session = await login({ email, password, role });
-      redirectByRole(session.user.role);
+      const redirectTo = location.state?.from?.pathname;
+      if (redirectTo) {
+        navigate(redirectTo, { replace: true });
+      } else {
+        redirectByRole(session.user.role);
+      }
     } catch (err) {
       setFormError(err.message || 'Sign-in failed.');
     } finally {
@@ -90,13 +96,16 @@ export default function LoginPage() {
           <Database className="h-5 w-5 shrink-0 text-[#2D6A4F] mt-0.5" aria-hidden="true" />
           <div>
             <p className="font-bold">
-              {supabaseStatus.configured
-                ? 'Supabase Authentication Configured'
+              {isLiveMode
+                ? supabaseStatus.configured
+                  ? 'Live Supabase Authentication Active'
+                  : 'Live Mode Enabled — Supabase Credentials Missing'
                 : 'Demonstration Preview Session Mode (Not Production Auth)'}
             </p>
             <p className="mt-0.5 text-xs sm:text-sm text-[#37483D]">
-              This academic build prepares <code className="rounded bg-white px-1.5 py-0.5 text-xs">authService.js</code> and{' '}
-              <code className="rounded bg-white px-1.5 py-0.5 text-xs">supabaseClient.js</code> for live Supabase Auth without hardcoding secrets. Use any valid input or the one-click role previews below.
+              {isLiveMode
+                ? 'Authenticate using your registered Supabase Auth account. Roles are verified strictly from public.profiles.'
+                : 'This academic build prepares authService.js and supabaseClient.js for live Supabase Auth without hardcoding secrets. Use any valid input or the one-click role previews below.'}
             </p>
           </div>
         </div>
@@ -104,7 +113,7 @@ export default function LoginPage() {
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         {/* Sign-In Form */}
-        <section className="lg:col-span-7 rounded-3xl border border-[#E2DACB] bg-white p-6 sm:p-8 shadow-xs">
+        <section className={`${isLiveMode ? 'lg:col-span-8 lg:col-start-3' : 'lg:col-span-7'} rounded-3xl border border-[#E2DACB] bg-white p-6 sm:p-8 shadow-xs`}>
           <div className="mb-6">
             <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#1B4332]">
               Sign In to AgriConnect
@@ -125,38 +134,40 @@ export default function LoginPage() {
           )}
 
           <form onSubmit={handleSubmit} noValidate className="space-y-5">
-            <fieldset className="space-y-2">
-              <legend className="text-sm font-semibold text-[#1E2923]">
-                Select Role Context
-              </legend>
-              <div className="grid grid-cols-3 gap-2.5">
-                {[
-                  { id: 'customer', label: 'Customer', icon: User },
-                  { id: 'farmer', label: 'Farmer', icon: Sprout },
-                  { id: 'admin', label: 'Admin', icon: ShieldCheck },
-                ].map((opt) => (
-                  <label
-                    key={opt.id}
-                    className={`flex cursor-pointer items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-sm font-semibold transition-colors ${
-                      role === opt.id
-                        ? 'border-[#1B4332] bg-[#D8F3DC]/60 text-[#1B4332]'
-                        : 'border-[#D4CAB8] bg-[#FAF8F3] text-[#526258] hover:bg-[#F2ECE0]'
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name="role"
-                      value={opt.id}
-                      checked={role === opt.id}
-                      onChange={() => setRole(opt.id)}
-                      className="sr-only"
-                    />
-                    <opt.icon className="h-4 w-4" aria-hidden="true" />
-                    {opt.label}
-                  </label>
-                ))}
-              </div>
-            </fieldset>
+            {!isLiveMode && (
+              <fieldset className="space-y-2">
+                <legend className="text-sm font-semibold text-[#1E2923]">
+                  Select Role Context
+                </legend>
+                <div className="grid grid-cols-3 gap-2.5">
+                  {[
+                    { id: 'customer', label: 'Customer', icon: User },
+                    { id: 'farmer', label: 'Farmer', icon: Sprout },
+                    { id: 'admin', label: 'Admin', icon: ShieldCheck },
+                  ].map((opt) => (
+                    <label
+                      key={opt.id}
+                      className={`flex cursor-pointer items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-sm font-semibold transition-colors ${
+                        role === opt.id
+                          ? 'border-[#1B4332] bg-[#D8F3DC]/60 text-[#1B4332]'
+                          : 'border-[#D4CAB8] bg-[#FAF8F3] text-[#526258] hover:bg-[#F2ECE0]'
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="role"
+                        value={opt.id}
+                        checked={role === opt.id}
+                        onChange={() => setRole(opt.id)}
+                        className="sr-only"
+                      />
+                      <opt.icon className="h-4 w-4" aria-hidden="true" />
+                      {opt.label}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            )}
 
             <div>
               <label htmlFor="login-email" className="block text-sm font-semibold text-[#1E2923]">
@@ -250,7 +261,7 @@ export default function LoginPage() {
               disabled={submitting}
               className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#1B4332] px-5 py-3.5 text-sm font-bold text-white hover:bg-[#2D6A4F] disabled:opacity-60 transition-colors"
             >
-              {submitting ? 'Signing In…' : 'Sign In to Demo Session'}
+              {submitting ? 'Signing In…' : isLiveMode ? 'Sign In' : 'Sign In to Demo Session'}
               <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </button>
           </form>
@@ -263,43 +274,45 @@ export default function LoginPage() {
           </p>
         </section>
 
-        {/* One-Click Demo Accounts Panel */}
-        <aside className="lg:col-span-5 rounded-3xl border border-[#E2DACB] bg-white p-6 shadow-xs space-y-4">
-          <div>
-            <span className="inline-flex items-center rounded-full bg-[#FEF3C7] px-2.5 py-0.5 text-xs font-bold text-[#92400E]">
-              For Project Demonstration
-            </span>
-            <h2 className="font-display text-xl font-bold text-[#1B4332] mt-2">
-              Quick Demo Role Previews
-            </h2>
-            <p className="mt-1 text-xs leading-relaxed text-[#526258]">
-              Jump directly into any role portal with realistic Karnataka sample records—no hardcoded production passwords needed.
-            </p>
-          </div>
+        {/* One-Click Demo Accounts Panel (Demo Mode Only) */}
+        {!isLiveMode && (
+          <aside className="lg:col-span-5 rounded-3xl border border-[#E2DACB] bg-white p-6 shadow-xs space-y-4">
+            <div>
+              <span className="inline-flex items-center rounded-full bg-[#FEF3C7] px-2.5 py-0.5 text-xs font-bold text-[#92400E]">
+                For Project Demonstration
+              </span>
+              <h2 className="font-display text-xl font-bold text-[#1B4332] mt-2">
+                Quick Demo Role Previews
+              </h2>
+              <p className="mt-1 text-xs leading-relaxed text-[#526258]">
+                Jump directly into any role portal with realistic Karnataka sample records—no hardcoded production passwords needed.
+              </p>
+            </div>
 
-          <div className="space-y-3">
-            {DEMO_PREVIEW_ACCOUNTS.map((acc) => (
-              <button
-                key={acc.id}
-                type="button"
-                onClick={() => handleDemoSwitch(acc)}
-                className="w-full text-left rounded-2xl border border-[#E2DACB] bg-[#FAF8F3] p-4 hover:border-[#2D6A4F] hover:bg-[#EDF7F0]/60 transition-all group"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold uppercase tracking-wider text-[#2D6A4F]">
-                    {acc.label}
-                  </span>
-                  <ArrowRight
-                    className="h-4 w-4 text-[#526258] group-hover:translate-x-0.5 group-hover:text-[#1B4332] transition-transform"
-                    aria-hidden="true"
-                  />
-                </div>
-                <p className="mt-1 text-sm font-bold text-[#1E2923]">{acc.name}</p>
-                <p className="text-xs text-[#526258]">{acc.subtitle}</p>
-              </button>
-            ))}
-          </div>
-        </aside>
+            <div className="space-y-3">
+              {DEMO_PREVIEW_ACCOUNTS.map((acc) => (
+                <button
+                  key={acc.id}
+                  type="button"
+                  onClick={() => handleDemoSwitch(acc)}
+                  className="w-full text-left rounded-2xl border border-[#E2DACB] bg-[#FAF8F3] p-4 hover:border-[#2D6A4F] hover:bg-[#EDF7F0]/60 transition-all group"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold uppercase tracking-wider text-[#2D6A4F]">
+                      {acc.label}
+                    </span>
+                    <ArrowRight
+                      className="h-4 w-4 text-[#526258] group-hover:translate-x-0.5 group-hover:text-[#1B4332] transition-transform"
+                      aria-hidden="true"
+                    />
+                  </div>
+                  <p className="mt-1 text-sm font-bold text-[#1E2923]">{acc.name}</p>
+                  <p className="text-xs text-[#526258]">{acc.subtitle}</p>
+                </button>
+              ))}
+            </div>
+          </aside>
+        )}
       </div>
     </div>
   );

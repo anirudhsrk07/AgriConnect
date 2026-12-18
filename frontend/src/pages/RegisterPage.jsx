@@ -90,6 +90,10 @@ export default function RegisterPage() {
         taluk,
         pinCode,
       });
+      if (session?.requiresEmailConfirmation) {
+        navigate('/login');
+        return;
+      }
       navigate(session.user.role === 'farmer' ? '/farmer' : '/customer');
     } catch (err) {
       setSubmitError(err.message || 'Registration failed.');

@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ShieldCheck } from 'lucide-react';
+import { isLiveMode } from '../../config/env';
 import { useApp } from '../../context/useApp';
 import { KARNATAKA_DISTRICTS } from '../../data/karnatakaMockData';
 import { adminService } from '../../services/adminService';
@@ -9,22 +10,45 @@ export default function FarmerProfilePage() {
   const { user, updateUserProfile, notify } = useApp();
   const farmerId = user?.farmerId || 'farmer-1';
 
-  const initialFarmer = adminService.getFarmers().find((item) => item.id === farmerId);
-
-  const [name, setName] = useState(initialFarmer?.name || user?.name || 'Manjunath Reddy');
+  const [name, setName] = useState(user?.name || (isLiveMode ? '' : 'Manjunath Reddy'));
   const [farmName, setFarmName] = useState(
-    initialFarmer?.farmName || user?.organization || 'Mulbagal SunFarms',
+    user?.organization || (isLiveMode ? '' : 'Mulbagal SunFarms'),
   );
-  const [phone, setPhone] = useState(initialFarmer?.phone || user?.phone || '+91 98450 23104');
-  const [district, setDistrict] = useState(initialFarmer?.district || user?.district || 'Kolar');
-  const [taluk, setTaluk] = useState(initialFarmer?.taluk || 'Mulbagal');
-  const [pinCode, setPinCode] = useState(initialFarmer?.pinCode || user?.pinCode || '563131');
-  const [acreage, setAcreage] = useState(initialFarmer?.acreage || '14 Acres');
+  const [phone, setPhone] = useState(user?.phone || (isLiveMode ? '' : '+91 98450 23104'));
+  const [district, setDistrict] = useState(user?.district || 'Kolar');
+  const [taluk, setTaluk] = useState(user?.taluk || (isLiveMode ? '' : 'Mulbagal'));
+  const [pinCode, setPinCode] = useState(user?.pinCode || (isLiveMode ? '' : '563131'));
+  const [acreage, setAcreage] = useState(isLiveMode ? '' : '14 Acres');
   const [farmingMethod, setFarmingMethod] = useState(
-    initialFarmer?.farmingMethod || 'IPM & Low-Residue Drip Irrigation',
+    isLiveMode ? '' : 'IPM & Low-Residue Drip Irrigation',
   );
-  const [bio, setBio] = useState(initialFarmer?.bio || '');
-  const verifiedStatus = initialFarmer?.verificationStatus || 'Verified';
+  const [bio, setBio] = useState('');
+  const [verifiedStatus, setVerifiedStatus] = useState(isLiveMode ? 'Pending' : 'Verified');
+
+  useEffect(() => {
+    let active = true;
+    adminService
+      .fetchMyFarmerProfile(farmerId)
+      .then((farmer) => {
+        if (!active || !farmer) return;
+        setName(farmer.name || user?.name || '');
+        setFarmName(farmer.farmName || user?.organization || '');
+        setPhone(farmer.phone || user?.phone || '');
+        setDistrict(farmer.district || user?.district || 'Kolar');
+        setTaluk(farmer.taluk || user?.taluk || '');
+        setPinCode(farmer.pinCode || user?.pinCode || '');
+        setAcreage(farmer.acreage || '');
+        setFarmingMethod(farmer.farmingMethod || '');
+        setBio(farmer.bio || '');
+        setVerifiedStatus(farmer.verificationStatus || 'Pending');
+      })
+      .catch(() => {
+        // Fallback to active session profile values if farmer fetch fails
+      });
+    return () => {
+      active = false;
+    };
+  }, [farmerId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleSave = async (e) => {
     e.preventDefault();
@@ -32,18 +56,35 @@ export default function FarmerProfilePage() {
       notify('Sign in as Farmer Demo first to persist profile edits to your active session.', 'info');
       return;
     }
-    await updateUserProfile({
-      name,
-      organization: farmName,
-      farmName,
-      phone,
-      district,
-      taluk,
-      pinCode,
-      acreage,
-      farmingMethod,
-      bio,
-    });
+    try {
+      if (isLiveMode) {
+        await adminService.updateMyFarmerProfile({
+          name,
+          farmName,
+          phone,
+          district,
+          taluk,
+          pinCode,
+          acreage,
+          farmingMethod,
+          bio,
+        });
+      }
+      await updateUserProfile({
+        name,
+        organization: farmName,
+        farmName,
+        phone,
+        district,
+        taluk,
+        pinCode,
+        acreage,
+        farmingMethod,
+        bio,
+      });
+    } catch (err) {
+      notify(err.message || 'Failed to update farm profile.', 'error');
+    }
   };
 
   return (

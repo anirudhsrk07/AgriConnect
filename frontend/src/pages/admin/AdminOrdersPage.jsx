@@ -1,18 +1,40 @@
 import { useEffect, useState } from 'react';
 import { useApp } from '../../context/useApp';
-import { orderService } from '../../services/orderService';
+import { adminService } from '../../services/adminService';
 import { formatDateTimeShort, formatINR } from '../../utils/formatters';
-import { StatusBadge } from '../../components/common/StatePrimitives';
+import { ErrorState, StatusBadge } from '../../components/common/StatePrimitives';
 import SortableTable from '../../components/common/SortableTable';
 
 export default function AdminOrdersPage() {
   const { dataVersion } = useApp();
   const [statusFilter, setStatusFilter] = useState('All');
-  const [orders, setOrders] = useState([]);
+  const loadKey = `${statusFilter}:${dataVersion}`;
+  const [loadState, setLoadState] = useState({ key: null, orders: [], error: '' });
 
   useEffect(() => {
-    orderService.getPurchaseRequests({ status: statusFilter }).then(setOrders);
-  }, [statusFilter, dataVersion]);
+    let active = true;
+    adminService
+      .fetchOrders({ status: statusFilter })
+      .then((list) => {
+        if (active) setLoadState({ key: loadKey, orders: list || [], error: '' });
+      })
+      .catch((err) => {
+        if (active) {
+          setLoadState({
+            key: loadKey,
+            orders: [],
+            error: err.message || 'Unable to load purchase orders.',
+          });
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [loadKey, statusFilter]);
+
+  const loading = loadState.key !== loadKey;
+  const orders = loadState.orders;
+  const error = loadState.error;
 
   const columns = [
     {
@@ -110,13 +132,19 @@ export default function AdminOrdersPage() {
         </select>
       </div>
 
-      <SortableTable
-        caption="Platform-wide Purchase Request Monitoring Table"
-        columns={columns}
-        rows={orders}
-        initialSortKey="updatedAt"
-        initialDirection="descending"
-      />
+      {loading ? (
+        <div className="h-60 rounded-2xl agri-skeleton-pulse" aria-busy="true" />
+      ) : error ? (
+        <ErrorState title="Unable to Load Orders" message={error} />
+      ) : (
+        <SortableTable
+          caption="Platform-wide Purchase Request Monitoring Table"
+          columns={columns}
+          rows={orders}
+          initialSortKey="updatedAt"
+          initialDirection="descending"
+        />
+      )}
     </div>
   );
 }

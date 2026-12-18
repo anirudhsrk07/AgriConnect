@@ -8,25 +8,57 @@ import {
   ShoppingBag,
   Truck,
 } from 'lucide-react';
+import { isLiveMode } from '../../config/env';
 import { useApp } from '../../context/useApp';
 import { productService } from '../../services/productService';
 import { orderService } from '../../services/orderService';
 import { formatINR } from '../../utils/formatters';
 import KpiCard from '../../components/common/KpiCard';
 import ProductCard from '../../components/marketplace/ProductCard';
+import { ErrorState } from '../../components/common/StatePrimitives';
 
 export default function CustomerOverviewPage() {
   const { user, savedIds, dataVersion } = useApp();
-  const buyerId = user?.id || 'user-customer-1';
+  const buyerId = isLiveMode ? user?.id : user?.id || 'user-customer-1';
 
-  const [products, setProducts] = useState([]);
-  const [requests, setRequests] = useState([]);
   const [search, setSearch] = useState('');
+  const loadKey = `${buyerId || 'none'}:${search}:${dataVersion}`;
+  const [loadState, setLoadState] = useState({ key: null, products: [], requests: [], error: '' });
 
   useEffect(() => {
-    productService.getProducts({ query: search }).then((list) => setProducts(list.slice(0, 6)));
-    orderService.getPurchaseRequests({ buyerId }).then(setRequests);
-  }, [buyerId, search, dataVersion]);
+    let active = true;
+    const reqPromise =
+      isLiveMode && !buyerId ? Promise.resolve([]) : orderService.getPurchaseRequests({ buyerId });
+    Promise.all([productService.getProducts({ query: search }), reqPromise])
+      .then(([list, reqs]) => {
+        if (active) {
+          setLoadState({
+            key: loadKey,
+            products: (list || []).slice(0, 6),
+            requests: reqs || [],
+            error: '',
+          });
+        }
+      })
+      .catch((err) => {
+        if (active) {
+          setLoadState({
+            key: loadKey,
+            products: [],
+            requests: [],
+            error: err.message || 'Unable to load customer dashboard.',
+          });
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [loadKey, buyerId, search]);
+
+  const loading = loadState.key !== loadKey;
+  const products = loadState.products;
+  const requests = loadState.requests;
+  const error = loadState.error;
 
   const activeCount = requests.filter((r) => ['Pending', 'Accepted', 'Dispatched'].includes(r.status)).length;
   const completedCount = requests.filter((r) => r.status === 'Completed').length;
@@ -113,11 +145,21 @@ export default function CustomerOverviewPage() {
           </search>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-          {products.map((p) => (
-            <ProductCard key={p.id} product={p} />
-          ))}
-        </div>
+        {loading ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5" aria-busy="true">
+            {[...Array(3)].map((_, i) => (
+              <div key={i} className="h-64 rounded-2xl agri-skeleton-pulse" />
+            ))}
+          </div>
+        ) : error ? (
+          <ErrorState title="Unable to Load Produce" message={error} />
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+            {products.map((p) => (
+              <ProductCard key={p.id} product={p} />
+            ))}
+          </div>
+        )}
       </section>
     </div>
   );

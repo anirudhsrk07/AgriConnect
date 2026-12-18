@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ImagePlus, Leaf, Upload } from 'lucide-react';
 import { KARNATAKA_DISTRICTS, PRODUCT_CATEGORIES } from '../../data/karnatakaMockData';
+import { useApp } from '../../context/useApp';
 import { supabaseAuthAdapter } from '../../services/supabaseClient';
 
 const PRESET_IMAGES = [
@@ -25,6 +26,7 @@ export default function FarmerProductForm({
   onCancel,
   submitLabel = 'Publish Produce Lot',
 }) {
+  const { user, notify } = useApp();
   const [name, setName] = useState(initialData?.name || '');
   const [variety, setVariety] = useState(initialData?.variety || '');
   const [category, setCategory] = useState(initialData?.category || 'Vegetables');
@@ -50,8 +52,10 @@ export default function FarmerProductForm({
     if (!file) return;
     try {
       setUploading(true);
-      const { url } = await supabaseAuthAdapter.uploadProductImage(file);
+      const { url } = await supabaseAuthAdapter.uploadProductImage(file, user?.id);
       if (url) setImage(url);
+    } catch (err) {
+      notify(err.message || 'Image upload failed.', 'error');
     } finally {
       setUploading(false);
     }

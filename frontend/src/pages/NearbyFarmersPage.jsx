@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   Compass,
@@ -15,7 +15,7 @@ import { useApp } from '../context/useApp';
 import { locationService } from '../services/locationService';
 import { messageService } from '../services/messageService';
 import { formatINR } from '../utils/formatters';
-import { DemoBanner, EmptyState, StatusBadge } from '../components/common/StatePrimitives';
+import { DemoBanner, EmptyState, ErrorState, StatusBadge } from '../components/common/StatePrimitives';
 import ModalDialog from '../components/common/ModalDialog';
 
 const QUICK_LOCATIONS = [
@@ -59,14 +59,46 @@ export default function NearbyFarmersPage() {
   const [contactFarmer, setContactFarmer] = useState(null);
   const [msgText, setMsgText] = useState('');
 
-  const results = useMemo(() => {
-    void dataVersion;
-    return locationService.getNearbyFarmersAndMarkets({
-      query,
-      coordinates: gpsCoords,
-      maxDistanceKm: radiusKm > 0 ? radiusKm : null,
-    });
-  }, [query, gpsCoords, radiusKm, dataVersion]);
+  const loadKey = `${query}|${gpsCoords?.lat ?? ''},${gpsCoords?.lng ?? ''}|${radiusKm}|${dataVersion}`;
+  const [loadState, setLoadState] = useState({
+    key: null,
+    results: {
+      referenceLocation: null,
+      farmers: [],
+      markets: [],
+      geoJson: { type: 'FeatureCollection', features: [] },
+    },
+    error: '',
+  });
+
+  useEffect(() => {
+    let active = true;
+    locationService
+      .fetchNearbyFarmersAndMarkets({
+        query,
+        coordinates: gpsCoords,
+        maxDistanceKm: radiusKm > 0 ? radiusKm : null,
+      })
+      .then((data) => {
+        if (active) setLoadState({ key: loadKey, results: data, error: '' });
+      })
+      .catch((err) => {
+        if (active) {
+          setLoadState((prev) => ({
+            ...prev,
+            key: loadKey,
+            error: err.message || 'Unable to load nearby farmers and markets.',
+          }));
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [loadKey, query, gpsCoords, radiusKm]);
+
+  const loading = loadState.key !== loadKey;
+  const results = loadState.results;
+  const loadError = loadState.error;
 
   const activePin =
     selectedPin ||
@@ -99,24 +131,28 @@ export default function NearbyFarmersPage() {
     );
   };
 
-  const handleSendMessage = (e) => {
+  const handleSendMessage = async (e) => {
     e.preventDefault();
     if (!contactFarmer || !msgText.trim()) return;
-    messageService.sendMessage({
-      farmerId: contactFarmer.id,
-      farmerName: contactFarmer.name,
-      farmName: contactFarmer.farmName,
-      buyerId: user?.id || 'user-customer-1',
-      buyerName: user?.name || 'Ananya Deshpande',
-      productName: `Direct Inquiry — ${contactFarmer.farmName}`,
-      senderRole: 'customer',
-      senderName: user?.name || 'Ananya Deshpande',
-      text: msgText,
-    });
-    setMsgText('');
-    setContactFarmer(null);
-    refreshData();
-    notify(`Message sent to ${contactFarmer.name}.`);
+    try {
+      await messageService.sendMessageAsync({
+        farmerId: contactFarmer.id,
+        farmerName: contactFarmer.name,
+        farmName: contactFarmer.farmName,
+        buyerId: user?.id || 'user-customer-1',
+        buyerName: user?.name || 'Ananya Deshpande',
+        productName: `Direct Inquiry — ${contactFarmer.farmName}`,
+        senderRole: 'customer',
+        senderName: user?.name || 'Ananya Deshpande',
+        text: msgText,
+      });
+      setMsgText('');
+      setContactFarmer(null);
+      refreshData();
+      notify(`Message sent to ${contactFarmer.name}.`);
+    } catch (err) {
+      notify(err.message || 'Unable to deliver message right now.', 'error');
+    }
   };
 
   return (
@@ -231,7 +267,14 @@ export default function NearbyFarmersPage() {
             Farmers Found ({results.farmers.length})
           </h2>
 
-          {results.farmers.length === 0 ? (
+          {loading ? (
+            <div className="space-y-4" aria-busy="true">
+              <div className="h-40 rounded-2xl agri-skeleton-pulse" />
+              <div className="h-40 rounded-2xl agri-skeleton-pulse" />
+            </div>
+          ) : loadError ? (
+            <ErrorState title="Location Discovery Unavailable" message={loadError} />
+          ) : results.farmers.length === 0 ? (
             <EmptyState
               icon={MapPin}
               title="No farms matched that town, PIN, or radius"
@@ -314,7 +357,7 @@ export default function NearbyFarmersPage() {
                   <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#526258]">
                     <span className="flex items-center gap-1">
                       <Phone className="h-3 w-3 text-[#2D6A4F]" aria-hidden="true" />
-                      {f.phone}
+                      {f.phone || 'Contact via Direct Message'}
                     </span>
                     <span className="flex items-center gap-1">
                       <ShieldCheck className="h-3.5 w-3.5 text-[#2D6A4F]" aria-hidden="true" />

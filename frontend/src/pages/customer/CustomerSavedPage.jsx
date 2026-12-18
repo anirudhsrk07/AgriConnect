@@ -4,18 +4,44 @@ import { Bookmark } from 'lucide-react';
 import { useApp } from '../../context/useApp';
 import { productService } from '../../services/productService';
 import ProductCard from '../../components/marketplace/ProductCard';
-import { EmptyState } from '../../components/common/StatePrimitives';
+import { EmptyState, ErrorState } from '../../components/common/StatePrimitives';
 
 export default function CustomerSavedPage() {
   const { savedIds, dataVersion } = useApp();
-  const [savedProducts, setSavedProducts] = useState([]);
+  const loadKey = `${savedIds.join(',')}:${dataVersion}`;
+  const [loadState, setLoadState] = useState({ key: null, savedProducts: [], error: '' });
   const navigate = useNavigate();
 
   useEffect(() => {
-    productService.getProducts().then((all) => {
-      setSavedProducts(all.filter((p) => savedIds.includes(p.id)));
-    });
-  }, [savedIds, dataVersion]);
+    let active = true;
+    productService
+      .getProducts()
+      .then((all) => {
+        if (active) {
+          setLoadState({
+            key: loadKey,
+            savedProducts: (all || []).filter((p) => savedIds.includes(p.id)),
+            error: '',
+          });
+        }
+      })
+      .catch((err) => {
+        if (active) {
+          setLoadState({
+            key: loadKey,
+            savedProducts: [],
+            error: err.message || 'Unable to load saved products.',
+          });
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [loadKey, savedIds]);
+
+  const loading = loadState.key !== loadKey;
+  const savedProducts = loadState.savedProducts;
+  const error = loadState.error;
 
   return (
     <div className="space-y-6">
@@ -28,7 +54,15 @@ export default function CustomerSavedPage() {
         </p>
       </div>
 
-      {savedProducts.length === 0 ? (
+      {loading ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5" aria-busy="true">
+          {[...Array(3)].map((_, i) => (
+            <div key={i} className="h-64 rounded-2xl agri-skeleton-pulse" />
+          ))}
+        </div>
+      ) : error ? (
+        <ErrorState title="Saved Products Unavailable" message={error} />
+      ) : savedProducts.length === 0 ? (
         <EmptyState
           icon={Bookmark}
           title="No saved produce lots yet"

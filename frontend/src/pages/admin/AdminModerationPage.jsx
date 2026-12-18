@@ -1,31 +1,61 @@
 import { useEffect, useState } from 'react';
 import { Check, Flag, Trash2 } from 'lucide-react';
 import { useApp } from '../../context/useApp';
+import { adminService } from '../../services/adminService';
 import { productService } from '../../services/productService';
 import { formatINR, formatNumberIN } from '../../utils/formatters';
-import { StatusBadge } from '../../components/common/StatePrimitives';
+import { ErrorState, StatusBadge } from '../../components/common/StatePrimitives';
 
 export default function AdminModerationPage() {
   const { dataVersion, refreshData, notify } = useApp();
-  const [products, setProducts] = useState([]);
+  const [loadState, setLoadState] = useState({ key: null, products: [], error: '' });
   const [filter, setFilter] = useState('All');
 
   useEffect(() => {
-    productService.getProducts({ includeUnapproved: true }).then(setProducts);
+    let active = true;
+    productService
+      .getProducts({ includeUnapproved: true })
+      .then((list) => {
+        if (active) setLoadState({ key: dataVersion, products: list || [], error: '' });
+      })
+      .catch((err) => {
+        if (active) {
+          setLoadState({
+            key: dataVersion,
+            products: [],
+            error: err.message || 'Unable to load produce listings for moderation.',
+          });
+        }
+      });
+    return () => {
+      active = false;
+    };
   }, [dataVersion]);
+
+  const loading = loadState.key !== dataVersion;
+  const products = loadState.products;
+  const error = loadState.error;
 
   const filtered = products.filter((p) => filter === 'All' || p.moderationStatus === filter);
 
   const handleModerate = async (id, status) => {
-    await productService.moderateProduct(id, status);
-    refreshData();
-    notify(`Listing ${id} set to ${status}.`);
+    try {
+      await adminService.moderateProduct(id, status);
+      refreshData();
+      notify(`Listing ${id} set to ${status}.`);
+    } catch (err) {
+      notify(err.message || 'Unable to moderate product listing.', 'error');
+    }
   };
 
   const handleRemove = async (id) => {
-    await productService.deleteProduct(id);
-    refreshData();
-    notify(`Listing ${id} removed by moderation.`, 'info');
+    try {
+      await productService.deleteProduct(id);
+      refreshData();
+      notify(`Listing ${id} removed by moderation.`, 'info');
+    } catch (err) {
+      notify(err.message || 'Unable to remove product listing.', 'error');
+    }
   };
 
   return (
@@ -61,7 +91,15 @@ export default function AdminModerationPage() {
         ))}
       </div>
 
-      <div className="space-y-3.5">
+      {loading ? (
+        <div className="space-y-3" aria-busy="true">
+          <div className="h-28 rounded-2xl agri-skeleton-pulse" />
+          <div className="h-28 rounded-2xl agri-skeleton-pulse" />
+        </div>
+      ) : error ? (
+        <ErrorState title="Moderation Queue Unavailable" message={error} />
+      ) : (
+        <div className="space-y-3.5">
         {filtered.map((p) => (
           <article
             key={p.id}
@@ -117,7 +155,8 @@ export default function AdminModerationPage() {
             </div>
           </article>
         ))}
-      </div>
+        </div>
+      )}
     </div>
   );
 }
